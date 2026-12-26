@@ -1,0 +1,94 @@
+#tts-read-aloud-btn {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 2147483647;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #4A90D9, #357ABD);
+  border: none;
+  cursor: grab;
+  box-shadow: 0 2px 12px rgba(0,0,0,0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  transition: transform 0.2s, box-shadow 0.2s;
+  user-select: none;
+  opacity: 0.85;
+}
+#tts-read-aloud-btn:hover {
+  transform: scale(1.1);
+  box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+  opacity: 1;
+}
+#tts-read-aloud-btn.dragging { cursor: grabbing; opacity: 0.7; }
+
+#tts-toast {
+  position: fixed;
+  bottom: 84px;
+  right: 24px;
+  z-index: 2147483647;
+  background: rgba(0,0,0,0.75);
+  color: white;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-family: -apple-system, "Segoe UI", sans-serif;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+#tts-panel {
+  position: fixed;
+  z-index: 2147483647;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  background: rgba(20,20,25,0.88);
+  border-radius: 10px;
+  padding: 6px 10px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+  font-family: -apple-system, "Segoe UI", sans-serif;
+}
+#tts-panel button {
+  background: none;
+  border: none;
+  color: #fff;
+  font-size: 15px;
+  cursor: pointer;
+  padding: 2px 4px;
+  line-height: 1;
+}
+#tts-panel button:hover { color: #6ab0ff; }
+#tts-prog-wrap {
+  width: 130px;
+  height: 6px;
+  background: rgba(255,255,255,0.22);
+  border-radius: 3px;
+  overflow: hidden;
+}
+#tts-prog-bar {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #4A90D9, #6ab0ff);
+  border-radius: 3px;
+  transition: width 0.4s linear;
+}
+#tts-prog-txt {
+  color: #ddd;
+  font-size: 11px;
+  min-width: 30px;
+  text-align: right;
+}
+
+#tts-status {
+  color: #9ecbff;
+  font-size: 12px;
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#tts-panel { white-space: nowrap; }
