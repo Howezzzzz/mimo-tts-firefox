@@ -92,3 +92,9 @@
   white-space: nowrap;
 }
 #tts-panel { white-space: nowrap; }
+#tts-vol {
+  width: 60px;
+  height: 4px;
+  cursor: pointer;
+  accent-color: #6ab0ff;
+}
