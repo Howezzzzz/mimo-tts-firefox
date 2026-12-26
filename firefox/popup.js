@@ -1,4 +1,12 @@
 const $ = id => document.getElementById(id);
+const clampVolume = v => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : 80;
+};
+
+// 版本号直接读扩展清单，避免与界面副本不一致
+const manifest = browser.runtime.getManifest?.();
+if (manifest) $('app-version').textContent = 'v' + manifest.version;
 
 // 引擎切换：显示/隐藏对应设置面板
 $('engine').addEventListener('change', () => {
@@ -88,6 +96,9 @@ async function loadSettings() {
   const data = await browser.storage.local.get('ttsSettings');
   const s = data.ttsSettings || {};
   $('engine').value = s.engine || 'mimo';
+  const volume = clampVolume(s.volume);
+  $('volume').value = volume;
+  $('volume-value').textContent = volume + '%';
   $('mimo-mode').value = s.mimo?.mode || 'direct';
   $('mimo-api').value = s.mimo?.api || 'https://api.xiaomimimo.com/v1/chat/completions';
   $('mimo-apikey').value = s.mimo?.apiKey || '';
@@ -120,6 +131,15 @@ async function loadSettings() {
 $('mimo-refresh').addEventListener('click', () => refreshMimoVoices($('mimo-server').value, $('mimo-voice').value));
 $('astra-refresh').addEventListener('click', () => refreshAstraAvatars($('astra-server').value, $('astra-avatar').value));
 
+// 音量拖动：立即作用于正在播放的页面并持久化，下次朗读沿用
+$('volume').addEventListener('input', async () => {
+  const volume = clampVolume($('volume').value);
+  $('volume-value').textContent = volume + '%';
+  browser.runtime.sendMessage({ type: 'setVolume', volume }).catch(() => {});
+  const stored = (await browser.storage.local.get('ttsSettings')).ttsSettings || {};
+  await browser.storage.local.set({ ttsSettings: { ...stored, volume } });
+});
+
 // 保存设置
 $('save-btn').addEventListener('click', async () => {
   const prev = (await browser.storage.local.get('ttsSettings')).ttsSettings || {};
@@ -128,6 +148,7 @@ $('save-btn').addEventListener('click', async () => {
   const mimoMode = $('mimo-mode').value;
   const settings = {
     engine: $('engine').value,
+    volume: clampVolume($('volume').value),
     mimo: mimoMode === 'direct' ? {
       ...prevMimo,
       mode: 'direct',

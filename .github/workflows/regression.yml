@@ -1,0 +1,31 @@
+name: Regression tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Syntax check
+        run: |
+          node --check firefox/background.js
+          node --check firefox/content.js
+          node --check firefox/popup.js
+
+      - name: Regression tests
+        run: |
+          node test/selftest.cjs
+          node test/content-sim.cjs
+          node test/background-sim.cjs

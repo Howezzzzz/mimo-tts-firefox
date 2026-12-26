@@ -92,3 +92,31 @@
   white-space: nowrap;
 }
 #tts-panel { white-space: nowrap; }
+
+#tts-panel button:focus-visible {
+  outline: 2px solid #6ab0ff;
+  outline-offset: 1px;
+}
+
+/* 当前朗读段落高亮（深色模式下只保留描边，不改变网页阅读配色） */
+.mimo-reader-current-position {
+  background: rgba(255, 220, 90, .38) !important;
+  outline: 2px solid rgba(224, 157, 20, .82) !important;
+  outline-offset: 3px !important;
+  border-radius: 3px !important;
+  scroll-margin-block: 30vh !important;
+  transition: background-color .18s ease, outline-color .18s ease !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  #tts-panel { background: rgba(38, 40, 44, .96); box-shadow: 0 4px 16px rgba(0, 0, 0, .5); }
+  #tts-panel button { color: #eee; }
+  #tts-panel button:hover { color: #6ab0ff; }
+  #tts-prog-wrap { background: rgba(255, 255, 255, .18); }
+  .mimo-reader-current-position {
+    background: transparent !important;
+    outline: 2px solid #fbbf24 !important;
+    outline-offset: 3px !important;
+    box-shadow: none !important;
+  }
+}

@@ -3,17 +3,31 @@
 <head>
 <meta charset="utf-8">
 <style>
+:root {
+  color-scheme: light dark;
+  --bg: #f8f9fa; --text: #333333; --label: #555555; --muted: #888888;
+  --border: #e9ecef; --input-bg: #ffffff; --input-border: #ddd; --input-text: #222222;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1f2124; --text: #eeeeee; --label: #c3cad3; --muted: #8f98a6;
+    --border: #3a3d42; --input-bg: #2a2d31; --input-border: #484b50; --input-text: #eeeeee;
+  }
+}
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { width: 320px; font-family: -apple-system, "Segoe UI", sans-serif; font-size: 13px; background: #f8f9fa; color: #333; }
-.header { background: linear-gradient(135deg, #4A90D9, #357ABD); color: white; padding: 12px 16px; font-size: 15px; font-weight: 600; }
-.section { padding: 12px 16px; border-bottom: 1px solid #e9ecef; }
+body { width: 320px; font-family: -apple-system, "Segoe UI", sans-serif; font-size: 13px; background: var(--bg); color: var(--text); }
+.header { display: flex; align-items: baseline; justify-content: space-between; background: linear-gradient(135deg, #4A90D9, #357ABD); color: white; padding: 12px 16px; font-size: 15px; font-weight: 600; }
+#app-version { font-size: 11px; font-weight: 400; opacity: 0.85; }
+.section { padding: 12px 16px; border-bottom: 1px solid var(--border); }
 .section.hidden { display: none; }
 #mimo-direct-box.hidden, #mimo-server-box.hidden, #mimo-v-preset.hidden, #mimo-v-vd.hidden, #mimo-v-vc.hidden { display: none; }
-label { display: block; margin-bottom: 4px; font-weight: 500; color: #555; }
-input[type="text"], select, textarea { width: 100%; padding: 6px 8px; border: 1px solid #ddd; border-radius: 4px; font-size: 13px; margin-bottom: 8px; }
+label { display: block; margin-bottom: 4px; font-weight: 500; color: var(--label); }
+input[type="text"], select, textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--input-border); border-radius: 4px; font-size: 13px; margin-bottom: 8px; background: var(--input-bg); color: var(--input-text); }
 textarea { resize: vertical; min-height: 40px; }
-.hint { font-size: 11px; color: #888; margin: -4px 0 8px; }
-input[type="file"] { margin-bottom: 8px; font-size: 12px; }
+input[type="range"] { width: 100%; margin: 2px 0 4px; accent-color: #4A90D9; }
+.hint { font-size: 11px; color: var(--muted); margin: -4px 0 8px; }
+.hint-block { font-size: 11px; line-height: 1.6; color: var(--muted); }
+input[type="file"] { margin-bottom: 8px; font-size: 12px; color: var(--text); }
 label > input[type="checkbox"] { vertical-align: -2px; }
 input[type="checkbox"] { margin-right: 6px; }
 .row { display: flex; gap: 8px; align-items: center; }
@@ -29,7 +43,7 @@ input[type="checkbox"] { margin-right: 6px; }
 </style>
 </head>
 <body>
-<div class="header">TTS Read Aloud</div>
+<div class="header">TTS Read Aloud<span id="app-version"></span></div>
 
 <div class="section">
   <label>TTS 引擎</label>
@@ -38,6 +52,11 @@ input[type="checkbox"] { margin-right: 6px; }
     <option value="astra">AstraTTS（本地）</option>
     <option value="moss">MOSS-TTS-Nano（本地）</option>
   </select>
+</div>
+
+<div class="section">
+  <label>朗读音量 <span id="volume-value">80%</span></label>
+  <input type="range" id="volume" min="0" max="100" step="1" value="80">
 </div>
 
 <!-- MiMo 设置 -->
@@ -127,6 +146,10 @@ input[type="checkbox"] { margin-right: 6px; }
   <input type="text" id="moss-server" value="http://localhost:18083">
   <label>参考音频路径</label>
   <input type="text" id="moss-ref-audio" value="assets/audio/zh_1.wav" placeholder="服务端音频文件路径">
+</div>
+
+<div class="section">
+  <p class="hint-block">快捷键：在 Firefox「附加组件管理器 → 齿轮 → 管理扩展快捷键」中为「开始 / 暂停 / 继续朗读」「上一段」「下一段」分配按键，默认不占用按键。</p>
 </div>
 
 <div class="section">
