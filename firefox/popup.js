@@ -123,11 +123,13 @@ $('astra-refresh').addEventListener('click', () => refreshAstraAvatars($('astra-
 // 保存设置
 $('save-btn').addEventListener('click', async () => {
   const prev = (await browser.storage.local.get('ttsSettings')).ttsSettings || {};
-  const oldRef = prev?.mimo?.refAudio || '';
+  const prevMimo = prev.mimo || {};
+  const oldRef = prevMimo.refAudio || '';
   const mimoMode = $('mimo-mode').value;
   const settings = {
     engine: $('engine').value,
     mimo: mimoMode === 'direct' ? {
+      ...prevMimo,
       mode: 'direct',
       server: $('mimo-server').value,
       api: $('mimo-api').value.trim(),
@@ -140,8 +142,8 @@ $('save-btn').addEventListener('click', async () => {
       styleTag: $('mimo-style-tag').value,
       stream: $('mimo-stream').checked,
       director: $('mimo-director-direct').value,
-      autoDirector: false,
     } : {
+      ...prevMimo,
       mode: 'server',
       server: $('mimo-server').value,
       api: $('mimo-api').value.trim(),

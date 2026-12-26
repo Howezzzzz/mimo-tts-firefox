@@ -4,6 +4,7 @@
   let hasSelection = false;
   let isBusy = false;   // 合成/播放中
   let isPaused = false;
+  let doneTimer = null, toastTimer = null;
 
   // ── 浮动按钮：默认隐藏，选中文字或播放中才显示 ──
   const btn = document.createElement('div');
@@ -71,12 +72,14 @@
   });
 
   // ── 恢复上次位置 ──
-  const savedPos = localStorage.getItem('tts-btn-pos');
-  if (savedPos) {
-    const { left, top } = JSON.parse(savedPos);
-    posX = parseInt(left) || posX;
-    posY = parseInt(top) || posY;
-  }
+  try {
+    const savedPos = localStorage.getItem('tts-btn-pos');
+    if (savedPos) {
+      const { left, top } = JSON.parse(savedPos);
+      posX = parseInt(left) || posX;
+      posY = parseInt(top) || posY;
+    }
+  } catch { /* 忽略损坏数据 */ }
 
   // ── 状态提示 ──
   const toast = document.createElement('div');
@@ -87,16 +90,19 @@
   function showToast(msg, duration = 2000) {
     toast.textContent = msg;
     toast.style.display = 'block';
-    if (duration > 0) setTimeout(() => { toast.style.display = 'none'; }, duration);
+    clearTimeout(toastTimer);
+    if (duration > 0) toastTimer = setTimeout(() => { toast.style.display = 'none'; }, duration);
   }
 
   function showBusy(msg) {
+    clearTimeout(doneTimer);
     isBusy = true;
     if (msg) document.getElementById('tts-status').textContent = msg;
     refreshUI();
   }
 
   function clearBusy(msg) {
+    clearTimeout(doneTimer);
     if (msg) showToast(msg, 1500);
     else toast.style.display = 'none';
     isBusy = false;
@@ -164,6 +170,7 @@
       audioCtx.suspend().catch(() => {});
       isPaused = true;
     }
+    document.getElementById('tts-status').textContent = isPaused ? '已暂停' : '播放中';
     refreshUI();
   });
 
@@ -206,7 +213,16 @@
     ticker = setInterval(updateProgress, 500);
   }
 
-  function stopTicker() { ticker = null; }
+  function stopTicker() { if (ticker) { clearInterval(ticker); ticker = null; } }
+
+  function checkDone() {
+    if (!allDone || scheduling || activeSources.length || queue.length) return;
+    allDone = false;
+    setBar(100);
+    document.getElementById('tts-prog-txt').textContent = '0s';
+    clearTimeout(doneTimer);
+    doneTimer = setTimeout(() => clearBusy('播放完成'), 400);
+  }
 
   // ── 核心朗读逻辑：Web Audio 调度队列 ──
   let audioCtx = null;
@@ -254,6 +270,8 @@
 
   function stopAll() {
     playToken++;
+    allDone = false;
+    clearTimeout(doneTimer);
     stopAudio();
   }
 
@@ -298,18 +316,14 @@
         activeSources.push(src);
         src.onended = () => {
           activeSources = activeSources.filter(s => s !== src);
-          if (activeSources.length === 0 && queue.length === 0 && allDone && myToken === playToken) {
-            setBar(100);
-            document.getElementById('tts-prog-txt').textContent = '0s';
-            setTimeout(() => clearBusy('播放完成'), 400);
-            allDone = false;
-          }
+          if (myToken === playToken) checkDone();
         };
         showBusy(isPaused ? '已暂停' : '播放中');
       }
     } finally {
       scheduling = false;
-      if (queue.length && myToken === playToken) pump();
+      if (queue.length) pump();
+      else if (myToken === playToken) checkDone();
     }
   }
 
@@ -320,34 +334,37 @@
       clearBusy('已停止');
     }
     if (msg.type === 'getFullText') {
-      sendResponse(document.body.innerText.trim());
+      const els = ['tts-read-aloud-btn', 'tts-panel', 'tts-toast'].map(id => document.getElementById(id));
+      const prev = els.map(el => el && el.style.display);
+      els.forEach(el => { if (el) el.style.display = 'none'; });
+      const text = document.body.innerText.trim();
+      els.forEach((el, i) => { if (el) el.style.display = prev[i]; });
+      sendResponse(text);
     }
     if (msg.type === 'ttsStatus') {
       showBusy(msg.msg);
     }
+    if (msg.type === 'playStart') {
+      stopAll();
+      isPaused = false;
+      totalChars = msg.totalChars || 0;
+      scheduledChars = 0; scheduledDur = 0;
+      setBar(0);
+      document.getElementById('tts-prog-txt').textContent = '--:--';
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      showBusy('合成中…');
+      startTicker();
+    }
     if (msg.type === 'playChunk') {
-      if (!isBusy) { showBusy('播放中…'); startTicker(); } // 右键菜单触发时补显面板
       enqueueChunk(msg.audioBase64, msg.format, msg.index, msg.total, msg.chunkLen, msg.totalChars);
     }
     if (msg.type === 'playEnd') {
-      allDone = true;
-      if (activeSources.length === 0 && queue.length === 0) { setBar(100); setTimeout(() => clearBusy('播放完成'), 400); allDone = false; }
-    }
-    if (msg.type === 'playAudio') {
-      if (msg.error) {
-        showToast('错误: ' + msg.error, 3000);
-      } else {
-        stopAll();
-        showBusy('播放中…');
-        startTicker();
-        enqueueChunk(msg.audioBase64, msg.format, 0, 1, 0, 0);
-        allDone = true;
-      }
+      if (isBusy) { allDone = true; checkDone(); }
     }
     if (msg.type === 'ttsError') {
       stopAll();
-      showToast('错误: ' + msg.error, 3000);
       clearBusy();
+      showToast('错误: ' + msg.error, 3000);
     }
   });
 })();

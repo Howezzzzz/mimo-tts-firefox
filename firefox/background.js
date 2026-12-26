@@ -100,26 +100,28 @@ async function synthesizeMiMoDirect(text, cfg) {
   const pcmChunks = [];
   let buf = '';
   let err = null;
+  const handleLine = (line) => {
+    const s = line.trim();
+    if (!s.startsWith('data:')) return;
+    const payloadStr = s.slice(5).trim();
+    if (payloadStr === '[DONE]') return;
+    try {
+      const obj = JSON.parse(payloadStr);
+      if (obj.error) { err = obj.error.message || JSON.stringify(obj.error); }
+      const d = obj.choices?.[0]?.delta?.audio?.data;
+      if (d) pcmChunks.push(Uint8Array.from(atob(d), c => c.charCodeAt(0)));
+    } catch { /* 心跳或非 JSON 行，忽略 */ }
+  };
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
     buf += decoder.decode(value, { stream: true });
     const lines = buf.split('\n');
     buf = lines.pop();
-    for (const line of lines) {
-      const s = line.trim();
-      if (!s.startsWith('data:')) continue;
-      const payloadStr = s.slice(5).trim();
-      if (payloadStr === '[DONE]') continue;
-      try {
-        const obj = JSON.parse(payloadStr);
-        if (obj.error) { err = obj.error.message || JSON.stringify(obj.error); }
-        const d = obj.choices?.[0]?.delta?.audio?.data;
-        if (d) pcmChunks.push(Uint8Array.from(atob(d), c => c.charCodeAt(0)));
-      } catch { /* 心跳或非 JSON 行，忽略 */ }
-    }
+    lines.forEach(handleLine);
   }
-  if (err && pcmChunks.length === 0) throw new Error('MiMo 流式错误: ' + err);
+  if (buf.trim()) handleLine(buf);
+  if (err) throw new Error('MiMo 流式错误: ' + err);
   if (pcmChunks.length === 0) throw new Error('MiMo 流式未收到音频');
   const totalLen = pcmChunks.reduce((s, c) => s + c.length, 0);
   const pcm = new Uint8Array(totalLen);
@@ -152,14 +154,13 @@ async function synthesizeMiMo(text, cfg) {
       if (!line.startsWith('data: ')) continue;
       const payload = line.slice(6);
       if (payload === '[DONE]') break;
-      try {
-        const obj = JSON.parse(payload);
-        if (obj.error) throw new Error(obj.error);
-      } catch {
-        // 不是 JSON，直接作为 base64 chunk
-        const bytes = Uint8Array.from(atob(payload), c => c.charCodeAt(0));
-        pcmChunks.push(bytes);
+      let obj = null;
+      try { obj = JSON.parse(payload); } catch { /* 非 JSON，按 base64 音频块处理 */ }
+      if (obj) {
+        if (obj.error) throw new Error(typeof obj.error === 'string' ? obj.error : JSON.stringify(obj.error));
+        continue;
       }
+      pcmChunks.push(Uint8Array.from(atob(payload), c => c.charCodeAt(0)));
     }
   }
   // 拼接 PCM → WAV
@@ -236,7 +237,10 @@ function splitText(text, maxChars = 300) {
     if (remaining.length <= maxChars) { chunks.push(remaining); break; }
     let cut = -1;
     const area = remaining.slice(0, maxChars);
-    for (const ch of ['。', '！', '？', '\n', '；', '，']) { const idx = area.lastIndexOf(ch); if (idx > 0) { cut = idx + 1; break; } }
+    for (const ch of ['。', '！', '？', '\n', '；', '，']) {
+      const idx = area.lastIndexOf(ch);
+      if (idx + 1 > cut) cut = idx + 1;
+    }
     if (cut <= 0) cut = maxChars;
     chunks.push(remaining.slice(0, cut).trim());
     remaining = remaining.slice(cut).trim();
@@ -262,6 +266,8 @@ async function pipelineSynthesize(text, tabId) {
   const chunks = splitText(text);
   const tag = await readSettingsForTag();
   if (tag) chunks[0] = tag + chunks[0];
+  const totalChars = chunks.reduce((a, c) => a + c.length, 0);
+  browser.tabs.sendMessage(tabId, { type: 'playStart', totalChars }).catch(() => {});
 
   let anyFail = false;
   try {
@@ -352,31 +358,3 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   return false;
 });
 
-// 保留：一次性合成（供 popup 试听用）
-async function handleSynthesize(text) {
-  const chunks = splitText(text);
-  const tag = await readSettingsForTag();
-  if (tag) chunks[0] = tag + chunks[0];
-  if (chunks.length === 1) return synthesize(chunks[0]);
-  const allBytes = [];
-  for (let i = 0; i < chunks.length; i++) {
-    const result = await synthesize(chunks[i]);
-    const binary = atob(result.audioBase64);
-    const bytes = new Uint8Array(binary.length);
-    for (let j = 0; j < binary.length; j++) bytes[j] = binary.charCodeAt(j);
-    allBytes.push(i === 0 ? bytes : bytes.slice(44));
-  }
-  const totalLen = allBytes.reduce((s, b) => s + b.length, 0);
-  const merged = new Uint8Array(totalLen);
-  let offset = 0;
-  for (const b of allBytes) { merged.set(b, offset); offset += b.length; }
-  const view = new DataView(merged.buffer);
-  view.setUint32(4, totalLen - 8, true);
-  view.setUint32(40, totalLen - 44, true);
-  let b64 = '';
-  const CH = 0x8000;
-  for (let i = 0; i < merged.length; i += CH) {
-    b64 += String.fromCharCode.apply(null, merged.subarray(i, i + CH));
-  }
-  return { audioBase64: btoa(b64), format: 'wav' };
-}
