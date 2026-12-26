@@ -12,7 +12,7 @@
   btn.textContent = '🔊';
   btn.title = 'TTS: 选中文字后点击朗读';
   btn.style.display = 'none';
-  document.body.appendChild(btn);
+  (document.documentElement || document.body).appendChild(btn);
 
   // ── 控制面板：播放时唯一控件（状态+暂停/继续+停止+进度条+剩余时间）──
   const panel = document.createElement('div');
@@ -28,7 +28,7 @@
     <span id="tts-prog-txt">--:--</span>
     <input type="range" id="tts-vol" min="0" max="100" value="100" title="音量">
   `;
-  document.body.appendChild(panel);
+  (document.documentElement || document.body).appendChild(panel);
 
   // 音量记忆
   const savedVol = parseInt(localStorage.getItem('tts-vol') ?? '100');
@@ -39,6 +39,7 @@
   let posY = window.innerHeight - 24 - 48;
 
   function refreshUI() {
+    guardUi();
     // 播放中：只显面板；空闲有选区：只显圆按钮
     btn.style.display = (hasSelection && !isBusy) ? 'flex' : 'none';
     btn.textContent = '🔊';
@@ -65,6 +66,17 @@
     pp.title = isPaused ? '继续' : '暂停';
   }
 
+  // 防侵蚀：部分站点会在点击时清除 fixed/z-index 极高的“浮窗”节点；
+  // 播放中若控件被移除则重新挂载，避免取消选区等操作误伤控制面板
+  function guardUi() {
+    if (!isBusy) return;
+    const host = document.documentElement || document.body;
+    if (!panel.isConnected) host.appendChild(panel);
+    if (!btn.isConnected) host.appendChild(btn);
+    if (!toast.isConnected) host.appendChild(toast);
+    if (panel.style.display !== 'flex') panel.style.display = 'flex';
+  }
+
   // 选区变化（节流）：有选中文本才显示按钮
   let selTimer = null;
   document.addEventListener('selectionchange', () => {
@@ -78,6 +90,10 @@
     }, 150);
   });
 
+  // 播放中：页面任意点击（含取消选区）后立即守护一次，不等轮询
+  document.addEventListener('click', () => { if (isBusy) guardUi(); }, true);
+  window.addEventListener('resize', () => { refreshUI(); });
+
   // ── 恢复上次位置 ──
   const savedPos = localStorage.getItem('tts-btn-pos');
   if (savedPos) {
@@ -90,7 +106,7 @@
   const toast = document.createElement('div');
   toast.id = 'tts-toast';
   toast.style.display = 'none';
-  document.body.appendChild(toast);
+  (document.documentElement || document.body).appendChild(toast);
 
   function showToast(msg, duration = 2000) {
     toast.textContent = msg;
@@ -101,6 +117,7 @@
   function showBusy(msg) {
     isBusy = true;
     if (msg) document.getElementById('tts-status').textContent = msg;
+    startTicker(); // 播放全周期轮询（含等待首段期间），兼作控件防侵蚀守护
     refreshUI();
   }
 
@@ -242,10 +259,12 @@
 
   function startTicker() {
     if (ticker) return;
-    ticker = setInterval(updateProgress, 500);
+    ticker = setInterval(() => { updateProgress(); guardUi(); }, 500);
   }
 
-  function stopTicker() { ticker = null; }
+  function stopTicker() {
+    if (ticker) { clearInterval(ticker); ticker = null; }
+  }
 
   // ── 核心朗读逻辑：Web Audio 调度队列 ──
   let audioCtx = null;
