@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { width: 320px; font-family: -apple-system, "Segoe UI", sans-serif; font-size: 13px; background: #f8f9fa; color: #333; }
+.header { background: linear-gradient(135deg, #4A90D9, #357ABD); color: white; padding: 12px 16px; font-size: 15px; font-weight: 600; }
+.section { padding: 12px 16px; border-bottom: 1px solid #e9ecef; }
+.section.hidden { display: none; }
+#mimo-direct-box.hidden, #mimo-server-box.hidden, #mimo-v-preset.hidden, #mimo-v-vd.hidden, #mimo-v-vc.hidden { display: none; }
+label { display: block; margin-bottom: 4px; font-weight: 500; color: #555; }
+input[type="text"], select, textarea { width: 100%; padding: 6px 8px; border: 1px solid #ddd; border-radius: 4px; font-size: 13px; margin-bottom: 8px; }
+textarea { resize: vertical; min-height: 40px; }
+.hint { font-size: 11px; color: #888; margin: -4px 0 8px; }
+input[type="file"] { margin-bottom: 8px; font-size: 12px; }
+label > input[type="checkbox"] { vertical-align: -2px; }
+input[type="checkbox"] { margin-right: 6px; }
+.row { display: flex; gap: 8px; align-items: center; }
+.row input[type="text"] { flex: 1; }
+.btn { padding: 6px 12px; border: none; border-radius: 4px; cursor: pointer; font-size: 12px; }
+.btn-primary { background: #4A90D9; color: white; }
+.btn-primary:hover { background: #357ABD; }
+.btn-sm { padding: 4px 8px; font-size: 11px; background: #6c757d; color: white; }
+.btn-sm:hover { background: #5a6268; }
+.btn-save { width: 100%; padding: 10px; background: #28a745; color: white; font-size: 14px; font-weight: 600; }
+.btn-save:hover { background: #218838; }
+.status { text-align: center; padding: 4px; font-size: 12px; color: #28a745; min-height: 20px; }
+</style>
+</head>
+<body>
+<div class="header">TTS Read Aloud</div>
+
+<div class="section">
+  <label>TTS 引擎</label>
+  <select id="engine">
+    <option value="mimo">MiMo TTS（云端）</option>
+    <option value="astra">AstraTTS（本地）</option>
+    <option value="moss">MOSS-TTS-Nano（本地）</option>
+  </select>
+</div>
+
+<!-- MiMo 设置 -->
+<div class="section" id="mimo-settings">
+  <label>接入方式</label>
+  <select id="mimo-mode">
+    <option value="direct">官方 API 直连（填地址+Key）</option>
+    <option value="server">本地 tts-platform 服务</option>
+  </select>
+  <!-- 直连模式 -->
+  <div id="mimo-direct-box">
+    <label>API 地址</label>
+    <input type="text" id="mimo-api" value="https://api.xiaomimimo.com/v1/chat/completions">
+    <label>API Key</label>
+    <input type="text" id="mimo-apikey" placeholder="sk-...">
+    <label>模型</label>
+    <select id="mimo-model">
+      <option value="mimo-v2.5-tts">mimo-v2.5-tts（预置音色）</option>
+      <option value="mimo-v2.5-tts-voicedesign">mimo-v2.5-tts-voicedesign（文本设计音色）</option>
+      <option value="mimo-v2.5-tts-voiceclone">mimo-v2.5-tts-voiceclone（音频复刻音色）</option>
+    </select>
+    <!-- 预置音色 -->
+    <div id="mimo-v-preset">
+      <label>音色</label>
+      <select id="mimo-voice-direct">
+        <option value="mimo_default">mimo_default（中国集群=冰糖）</option>
+        <option value="冰糖">冰糖（中文女）</option>
+        <option value="茉莉">茉莉（中文女）</option>
+        <option value="苏打">苏打（中文男）</option>
+        <option value="白桦">白桦（中文男）</option>
+        <option value="Mia">Mia（英文女）</option>
+        <option value="Chloe">Chloe（英文女）</option>
+        <option value="Milo">Milo（英文男）</option>
+        <option value="Dean">Dean（英文男）</option>
+      </select>
+    </div>
+    <!-- 音色设计 -->
+    <div id="mimo-v-vd" class="hidden">
+      <label>音色描述（决定声音长相，1-4 句，中英文均可）</label>
+      <textarea id="mimo-voice-desc" placeholder="例：一位年迈的老先生，带北方口音的普通话，语速缓慢而沉稳，嗓音略带沙哑，饱经风霜地讲故事"></textarea>
+      <label><input type="checkbox" id="mimo-optimize-preview"> 智能润色文本（optimize_text_preview）</label>
+    </div>
+    <!-- 音色复刻 -->
+    <div id="mimo-v-vc" class="hidden">
+      <label>参考音频（几秒即可，wav/mp3，建议≤10MB）</label>
+      <input type="file" id="mimo-ref-file" accept="audio/*">
+      <div class="hint" id="mimo-ref-status">未选择（当前已保存的音频不会显示）</div>
+      <label>或直接填音频 URL</label>
+      <input type="text" id="mimo-ref-url" placeholder="https://.../ref.wav（优先于本地文件）">
+    </div>
+    <label>开头风格标签（可选，拼在文本最前面）</label>
+    <input type="text" id="mimo-style-tag" placeholder="如：唱歌 / 东北话 / 温柔 开心；留空不加">
+    <label>风格/导演指令（可选，自然语言）</label>
+    <textarea id="mimo-director-direct" placeholder="一句话风格，或导演模式：角色/场景/指导 三要素"></textarea>
+    <label><input type="checkbox" id="mimo-stream"> 流式请求（pcm16，首包更快）</label>
+  </div>
+  <!-- 本地服务模式 -->
+  <div id="mimo-server-box" class="hidden">
+  <label>服务器地址</label>
+  <input type="text" id="mimo-server" value="http://localhost:18900">
+  <label>音色</label>
+  <div class="row">
+    <select id="mimo-voice"><option value="Chloe">Chloe</option></select>
+    <button class="btn btn-sm" id="mimo-refresh">刷新</button>
+  </div>
+  <label>导演指令（可选）</label>
+  <textarea id="mimo-director" placeholder="如：(温柔)(低语)"></textarea>
+  <label><input type="checkbox" id="mimo-auto-director"> AI 自动生成指令</label>
+  </div>
+</div>
+
+<!-- AstraTTS 设置 -->
+<div class="section hidden" id="astra-settings">
+  <label>服务器地址</label>
+  <input type="text" id="astra-server" value="http://localhost:5000">
+  <label>音色 (Avatar)</label>
+  <div class="row">
+    <select id="astra-avatar"><option value="chenxing">chenxing</option></select>
+    <button class="btn btn-sm" id="astra-refresh">刷新</button>
+  </div>
+  <label><input type="checkbox" id="astra-v2"> 使用 V2 引擎</label>
+</div>
+
+<!-- MOSS 设置 -->
+<div class="section hidden" id="moss-settings">
+  <label>服务器地址</label>
+  <input type="text" id="moss-server" value="http://localhost:18083">
+  <label>参考音频路径</label>
+  <input type="text" id="moss-ref-audio" value="assets/audio/zh_1.wav" placeholder="服务端音频文件路径">
+</div>
+
+<div class="section">
+  <button class="btn btn-save" id="save-btn">保存设置</button>
+  <div class="status" id="save-status"></div>
+</div>
+
+<script src="popup.js"></script>
+</body>
+</html>
