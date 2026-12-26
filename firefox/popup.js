@@ -167,4 +167,17 @@ $('save-btn').addEventListener('click', async () => {
   setTimeout(() => { status.textContent = ''; }, 2000);
 });
 
+// 朗读本页：先保存再触发
+$('read-page-btn').addEventListener('click', async () => {
+  const btn = $('read-page-btn');
+  btn.textContent = '保存中…';
+  $('save-btn').click();
+  await new Promise(r => setTimeout(r, 200));
+  try {
+    await browser.runtime.sendMessage({ type: 'readActiveTab' });
+    btn.textContent = '开始朗读 ✓';
+  } catch { btn.textContent = '发送失败'; }
+  setTimeout(() => { btn.textContent = '🔊 朗读本页'; }, 1800);
+});
+
 loadSettings();
