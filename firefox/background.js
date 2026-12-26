@@ -245,6 +245,7 @@ function splitText(text, maxChars = 300) {
 }
 
 let synthToken = 0; // 取消令牌：递增即中断当前流水线
+let session = null; // {tabId, chunks:[{text,para}], curPara}
 
 async function readSettingsForTag() {
   try {
@@ -256,27 +257,26 @@ async function readSettingsForTag() {
   return '';
 }
 
-// ── 流水线：逐段请求、逐段推送、前端边播边等（首段完成即出声）──
-async function pipelineSynthesize(text, tabId) {
+// ── 流水线：逐块请求、逐块推送；chunks=[{text,para}]，para=所属段落索引(-1无) ──
+async function runPipeline(tabId, chunks, startIdx) {
   const token = ++synthToken;
-  const chunks = splitText(text);
-  const tag = await readSettingsForTag();
-  if (tag) chunks[0] = tag + chunks[0];
+  session = { tabId, chunks, curPara: chunks[startIdx]?.para >= 0 ? chunks[startIdx].para : 0 };
+  browser.tabs.sendMessage(tabId, { type: 'pipelineStart' }).catch(() => {});
 
   let anyFail = false;
   try {
-    for (let i = 0; i < chunks.length; i++) {
+    for (let i = startIdx; i < chunks.length; i++) {
       if (token !== synthToken) return;
       browser.tabs.sendMessage(tabId, {
         type: 'ttsStatus',
         msg: chunks.length > 1 ? `合成 ${i + 1}/${chunks.length}…` : '合成中…',
       }).catch(() => {});
       let r = null, lastErr = null;
-      // 单段失败重试 2 次；最终失败则跳过该段继续后面的，不让整篇中断（首段除外：那通常是配置/网络问题）
+      // 单块失败重试 2 次；最终失败则跳过继续，不中断整篇（首块除外）
       for (let attempt = 0; attempt < 3 && !r; attempt++) {
         if (token !== synthToken) return;
         try {
-          r = await synthesize(chunks[i]);
+          r = await synthesize(chunks[i].text);
         } catch (e) {
           lastErr = e;
           if (i === 0) throw e;
@@ -295,8 +295,9 @@ async function pipelineSynthesize(text, tabId) {
         format: r.format,
         index: i,
         total: chunks.length,
-        chunkLen: chunks[i].length,
-        totalChars: chunks.reduce((a, c) => a + c.length, 0),
+        para: chunks[i].para,
+        chunkLen: chunks[i].text.length,
+        totalChars: chunks.slice(startIdx).reduce((a, c) => a + c.text.length, 0),
       }).catch(() => {});
     }
     if (token === synthToken) {
@@ -308,6 +309,47 @@ async function pipelineSynthesize(text, tabId) {
       browser.tabs.sendMessage(tabId, { type: 'ttsError', error: e.message }).catch(() => {});
     }
   }
+}
+
+async function pipelineSynthesize(text, tabId) {
+  const chunks = splitText(text).map(t => ({ text: t, para: -1 }));
+  const tag = await readSettingsForTag();
+  if (tag && chunks.length) chunks[0].text = tag + chunks[0].text;
+  return runPipeline(tabId, chunks, 0);
+}
+
+// 段落模式：按段切块并记录 para 索引，支持高亮跟随与跳段；startPara 起读
+async function readParagraphs(paragraphs, startPara, tabId) {
+  const chunks = [];
+  for (let i = 0; i < paragraphs.length; i++) {
+    for (const t of splitText(paragraphs[i])) chunks.push({ text: t, para: i });
+  }
+  const tag = await readSettingsForTag();
+  if (tag && chunks.length) chunks[0].text = tag + chunks[0].text;
+  let startIdx = chunks.findIndex(c => c.para >= startPara);
+  if (startIdx < 0) startIdx = 0;
+  return runPipeline(tabId, chunks, startIdx);
+}
+
+// 跳段：基于 session.curPara 重跑流水线（-1 上一段 / +1 下一段）
+function seekParagraph(delta) {
+  if (!session || !session.chunks.length) return false;
+  const cur = session.curPara || 0;
+  const target = cur + delta;
+  if (delta < 0) {
+    if (target < 0) return false;
+    let idx = -1;
+    session.chunks.forEach((c, i) => { if (c.para <= target) idx = i; });
+    if (idx < 0) return false;
+    runPipeline(session.tabId, session.chunks, idx);
+    session.curPara = target;
+    return true;
+  }
+  const idx = session.chunks.findIndex(c => c.para >= target);
+  if (idx < 0) return false;
+  runPipeline(session.tabId, session.chunks, idx);
+  session.curPara = target;
+  return true;
 }
 
 // ── 右键菜单：朗读全文 + 朗读选中 ──
@@ -327,19 +369,68 @@ browser.runtime.onInstalled.addListener(() => {
 browser.contextMenus.onClicked.addListener((info, tab) => {
   if (!tab?.id) return;
   if (info.menuItemId === 'tts-read-full') {
-    browser.tabs.sendMessage(tab.id, { type: 'getFullText' })
-      .then(text => { if (text) pipelineSynthesize(text, tab.id); })
+    // 优先段落模式（高亮跟随/跳段），失败退回整页文本
+    browser.tabs.sendMessage(tab.id, { type: 'extractParagraphs' })
+      .then(res => {
+        if (res?.paragraphs?.length) readParagraphs(res.paragraphs, 0, tab.id);
+        else browser.tabs.sendMessage(tab.id, { type: 'getFullText' })
+          .then(text => { if (text) pipelineSynthesize(text, tab.id); }).catch(() => {});
+      })
       .catch(() => {});
   }
   if (info.menuItemId === 'tts-read-selected' && info.selectionText) {
-    pipelineSynthesize(info.selectionText, tab.id);
+    // 从选中位置起读：若选中在正文段落内，走段落模式
+    browser.tabs.sendMessage(tab.id, { type: 'extractParagraphs', selectionText: info.selectionText })
+      .then(res => {
+        if (res?.paragraphs?.length && res.selectedParagraphIndex >= 0) {
+          readParagraphs(res.paragraphs, res.selectedParagraphIndex, tab.id);
+        } else {
+          pipelineSynthesize(info.selectionText, tab.id);
+        }
+      })
+      .catch(() => pipelineSynthesize(info.selectionText, tab.id));
   }
+});
+
+// ── 键盘快捷键（可在 about:addons 快捷键设置里改）──
+browser.commands && browser.commands.onCommand.addListener(async (command) => {
+  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id) return;
+  if (command === 'read-page') {
+    browser.tabs.sendMessage(tab.id, { type: 'extractParagraphs' })
+      .then(res => { if (res?.paragraphs?.length) readParagraphs(res.paragraphs, 0, tab.id); })
+      .catch(() => {});
+  }
+  if (command === 'next-para') seekParagraph(1);
+  if (command === 'prev-para') seekParagraph(-1);
+  if (command === 'toggle-read') browser.tabs.sendMessage(tab.id, { type: 'togglePause' }).catch(() => {});
 });
 
 // ── 消息监听 ──
 browser.runtime.onMessage.addListener((msg, sender) => {
   if (msg.type === 'synthesize') {
     if (sender.tab?.id) pipelineSynthesize(msg.text, sender.tab.id);
+    return false;
+  }
+  if (msg.type === 'readParagraphs') {
+    if (sender.tab?.id) readParagraphs(msg.paragraphs, msg.startPara || 0, sender.tab.id);
+    return false;
+  }
+  if (msg.type === 'paraProgress') {
+    if (session) session.curPara = msg.para;
+    return false;
+  }
+  if (msg.type === 'seekPara') {
+    seekParagraph(msg.delta || 1);
+    return false;
+  }
+  if (msg.type === 'readActiveTab') {
+    browser.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+      if (!tab?.id) return;
+      browser.tabs.sendMessage(tab.id, { type: 'extractParagraphs' })
+        .then(res => { if (res?.paragraphs?.length) readParagraphs(res.paragraphs, 0, tab.id); })
+        .catch(() => {});
+    });
     return false;
   }
   if (msg.type === 'stop') {
