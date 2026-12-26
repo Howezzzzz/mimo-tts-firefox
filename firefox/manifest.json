@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
-  "name": "TTS Read Aloud",
-  "version": "1.6.1-offset",
-  "description": "多引擎 TTS 朗读扩展（MiMo / AstraTTS / MOSS）",
+  "name": "MiMo TTS Reader",
+  "version": "1.6.2",
+  "description": "朗读网页正文和选中文字的 MiMo TTS 扩展：自动提取正文、段落高亮导航、快捷键与音量调节（兼容 AstraTTS / MOSS）",
   "permissions": ["activeTab", "storage", "unlimitedStorage", "contextMenus", "http://localhost/*", "http://127.0.0.1/*", "https://api.xiaomimimo.com/*"],
   "browser_action": {
     "default_popup": "popup.html",
@@ -42,7 +42,10 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "tts-read-aloud@tts-platform",
-      "strict_min_version": "91.0"
+      "strict_min_version": "142.0",
+      "data_collection_permissions": {
+        "required": ["websiteContent", "authenticationInfo"]
+      }
     }
   }
 }

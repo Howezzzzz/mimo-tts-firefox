@@ -1,5 +1,15 @@
 # 更新日志
 
+## [1.6.2] - 2026-12-26
+
+### 新增 / 调整
+
+- 为发布到 addons.mozilla.org（AMO）做准备：
+  - 版本号改为 AMO 接受的数字格式 `1.6.2`（旧版 `1.6.x-offset` 含字母不符合 AMO 版本规范）。
+  - 扩展名称改为 **MiMo TTS Reader**（与项目定位一致）。
+  - 按 Firefox 内置数据收集许可要求，在 `browser_specific_settings.gecko.data_collection_permissions` 中声明 `websiteContent` 与 `authenticationInfo`（用于朗读的网页/选中文本与 API Key 会发送到所配置的 TTS 接口），并将 `strict_min_version` 提升到 Firefox 142 以启用内置同意界面。
+  - 更新清单描述、弹窗标题与文档。
+
 ## [1.6.1] - 2026-12-26
 
 ### 修复

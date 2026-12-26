@@ -27,6 +27,10 @@
 
 ## 安装
 
+### Firefox 附加组件平台（addons.mozilla.org）
+已提交 AMO 公开上架审核：https://addons.mozilla.org/zh-CN/firefox/addon/mimo-tts-reader/  
+审核通过后可直接从 AMO 安装；审核期间请使用下方的临时载入或 `.xpi` 安装方式。
+
 ### 临时载入（正式版 Firefox 通用）
 1. 克隆或下载本仓库
 2. 地址栏打开 `about:debugging#/runtime/this-firefox`
