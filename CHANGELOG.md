@@ -1,5 +1,16 @@
 # 更新日志
 
+## [1.6.1] - 2026-12-26
+
+### 修复
+
+- **正文在 `<pre>` 的页面只读到噪音内容**（如 cool18 帖子）：旧逻辑只收集 `<p>`，帖子的 AI 标记提示、投票、工具条、页脚声明等 5 个噪音 `<p>` 合计 268 字，刚好超过 250 字回退阈值，导致正文 `<pre>` 被忽略。
+  - 补充 `.post-content`、`.content-section`、`.post-body`、`.entry-content`、`.markdown-body` 等正文容器选择器，并在评分时对链接文字扣分。
+  - 文本块收集支持 `<pre>`、`blockquote`、`li`、`dd`；`<pre>` 按行拆成段落；过滤广告、反馈、投票、分享、评论等噪音块。
+  - 回退阈值改为「文本块过少或覆盖不到容器主体」才回退整页按行拆分。
+  - 多段共享同一个 `<pre>`/容器节点时改用 CSS Custom Highlight API 按 Range 高亮当前段落文字；旧版 Firefox 不支持时只滚动不整块上色。
+- 新增正文提取回归测试 `test/extract-sim.cjs`，并加入 GitHub Actions。
+
 ## [1.6.0] - 2026-12-26
 
 参考 [samuelhou/mimo-reader](https://github.com/samuelhou/mimo-reader) 的吸收改进。

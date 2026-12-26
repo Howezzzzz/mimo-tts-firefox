@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "TTS Read Aloud",
-  "version": "1.6.0-offset",
+  "version": "1.6.1-offset",
   "description": "多引擎 TTS 朗读扩展（MiMo / AstraTTS / MOSS）",
   "permissions": ["activeTab", "storage", "unlimitedStorage", "contextMenus", "http://localhost/*", "http://127.0.0.1/*", "https://api.xiaomimimo.com/*"],
   "browser_action": {

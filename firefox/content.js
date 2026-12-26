@@ -8,7 +8,10 @@
   let volume = 0.8;
   let masterGain = null;
   let readingNodes = [];
+  let readingTexts = [];
+  let readingShared = [];
   let currentHighlighted = null;
+  let lastSharedScrolled = null;
   let lastHighlightedParagraph = -1;
   let currentSessionId = 0;
 
@@ -52,36 +55,123 @@
     finally { els.forEach((el, i) => { if (el) el.style.display = prev[i]; }); }
   }
 
+  const HIGHLIGHT_NAME = 'mimo-reader-current-paragraph';
+  const supportsCssHighlights = () =>
+    typeof Highlight !== 'undefined' && typeof CSS !== 'undefined' && !!CSS.highlights;
+  // 正文容器里常见的广告、反馈、投票、分享、评论等噪音块
+  const NOISE_SELECTOR = [
+    'nav', 'header', 'footer', 'aside', 'form', 'script', 'style', 'noscript', 'button', 'select', 'textarea',
+    '.ad-container', '.adv', '.adv-6park', '[adv-id]',
+    '[class*="advert"]', '[class*="_ad_"]', '[class*="-ad-"]', '[class*="view_ad"]',
+    '[class*="feedback"]', '[class*="vote"]', '[class*="share"]', '[class*="qr-"]',
+    '[class*="comment"]', '[class*="top-nav"]', '[class*="bottom-nav"]',
+    '[class*="nav-links"]', '[class*="view_tools"]', '[class*="view-gift"]',
+  ].join(',');
+
   function clearHighlight() {
     if (currentHighlighted) {
       try { currentHighlighted.classList.remove('mimo-reader-current-position'); } catch { /* 忽略 */ }
     }
     currentHighlighted = null;
+    if (supportsCssHighlights()) {
+      try { CSS.highlights.delete(HIGHLIGHT_NAME); } catch { /* 忽略 */ }
+    }
+  }
+
+  // 在容器内按段落文字（忽略空白差异）定位一个 DOM Range，供 pre/div 型长正文逐段高亮
+  function rangeForText(node, text) {
+    if (!node || !text || typeof document.createTreeWalker !== 'function') return null;
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    const spans = [];
+    let full = '';
+    let n;
+    while ((n = walker.nextNode())) {
+      const v = n.nodeValue || '';
+      if (!v) continue;
+      spans.push({ node: n, start: full.length, end: full.length + v.length });
+      full += v;
+    }
+    let hay = '';
+    const map = [];
+    let prevSpace = true;
+    for (let i = 0; i < full.length; i++) {
+      let ch = full[i] === '\u00a0' ? ' ' : full[i];
+      if (/\s/.test(ch)) {
+        if (prevSpace) continue;
+        ch = ' ';
+        prevSpace = true;
+      } else {
+        prevSpace = false;
+      }
+      hay += ch;
+      map.push(i);
+    }
+    const target = String(text).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!target || !hay) return null;
+    const idx = hay.indexOf(target);
+    if (idx < 0) return null;
+    const startOffset = map[idx];
+    const endOffset = map[idx + target.length - 1] + 1;
+    const startInfo = spans.find(s => startOffset >= s.start && startOffset < s.end);
+    const endInfo = spans.find(s => endOffset > s.start && endOffset <= s.end);
+    if (!startInfo || !endInfo) return null;
+    try {
+      const range = document.createRange();
+      range.setStart(startInfo.node, startOffset - startInfo.start);
+      range.setEnd(endInfo.node, endOffset - endInfo.start);
+      return range;
+    } catch { return null; }
   }
 
   function highlightParagraph(index) {
     clearHighlight();
     const node = readingNodes[index];
     if (!node || !node.isConnected || node === document.body || node === document.documentElement) return;
-    currentHighlighted = node;
-    try { node.classList.add('mimo-reader-current-position'); } catch { /* 忽略 */ }
-    try { node.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' }); } catch { /* 忽略 */ }
+    // 普通 <p> 等单段节点直接加类；<pre>/容器这类多段共用节点改用 Range 高亮当前段落文字，避免整块上色
+    if (!readingShared[index]) {
+      currentHighlighted = node;
+      try { node.classList.add('mimo-reader-current-position'); } catch { /* 忽略 */ }
+      try { node.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' }); } catch { /* 忽略 */ }
+      return;
+    }
+    const range = rangeForText(node, readingTexts[index] || '');
+    if (range && supportsCssHighlights()) {
+      try {
+        CSS.highlights.set(HIGHLIGHT_NAME, new Highlight(range));
+        const rect = range.getBoundingClientRect ? range.getBoundingClientRect() : null;
+        if (!rect || rect.top < 60 || rect.bottom > window.innerHeight - 60) {
+          const top = rect ? (window.scrollY || 0) + rect.top : (node.getBoundingClientRect?.().top || 0) + (window.scrollY || 0);
+          window.scrollTo({ top: Math.max(0, top - window.innerHeight * 0.35), behavior: 'smooth' });
+        }
+      } catch { /* 忽略 */ }
+      return;
+    }
+    // 不支持 CSS Highlight API 或找不到文本范围时，只滚动一次，不给整个容器上色
+    if (lastSharedScrolled !== node) {
+      lastSharedScrolled = node;
+      try { node.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'nearest' }); } catch { /* 忽略 */ }
+    }
   }
 
-  // 正文启发式提取：优先 article/main/常见正文容器，其次密度评分；段落与 DOM 节点一一对应
+  // 正文启发式提取：优先 article/main/常见正文容器，其次密度评分；段落与 DOM 节点对应
   function extractArticle() {
     return hideOwnUiFor(() => {
       const selectors = [
-        'article', "[role='main']", 'main', '.article-content', '.article__content',
-        '.chapter-content', '.read-content', '.reader-content', '#content', '#chaptercontent', '.content',
+        'article', "[role='main']", 'main',
+        '.article-content', '.article__content', '.article-body', '.article__body',
+        '.chapter-content', '.chapter__content', '.read-content', '.reader-content',
+        '.post-content', '.post__content', '.post-body', '.entry-content', '.markdown-body',
+        '.content-section', '#content-section', '#article-content', '#articleContent',
+        '#content', '#chaptercontent', '.content',
       ];
-      const blocked = 'nav,header,footer,aside,form,script,style,noscript';
       let best = null, bestScore = 0;
       const consider = (el, minLen, pWeight) => {
-        if (!el || !el.isConnected || el.closest(blocked)) return;
+        if (!el || !el.isConnected || el.closest(NOISE_SELECTOR)) return;
         const txt = cleanText(el.innerText || el.textContent);
         if (txt.length <= minLen) return;
-        const score = txt.length + el.querySelectorAll('p').length * pWeight;
+        const linkLen = [...el.querySelectorAll('a')]
+          .reduce((n, a) => n + cleanText(a.innerText || a.textContent).length, 0);
+        const score = txt.length - linkLen * 0.8 + el.querySelectorAll('p').length * pWeight;
         if (score > bestScore) { best = el; bestScore = score; }
       };
       for (const sel of selectors) {
@@ -91,14 +181,38 @@
         for (const el of document.querySelectorAll('body div,body section')) consider(el, 300, 120);
       }
       const source = best || document.body;
-      let nodes = [...source.querySelectorAll('p')].filter(p => cleanText(p.innerText || p.textContent).length > 0);
-      let paragraphs = nodes.map(p => cleanText(p.innerText || p.textContent));
-      if (paragraphs.join('').length < 250) {
-        paragraphs = cleanText(source.innerText || source.textContent).split(/\n+/).map(cleanText).filter(Boolean);
-        // body 级兜底无法按段落高亮，只保留导航所需的段落索引
+
+      // 同时支持 <p>、<pre>、引用、列表等文本块；去掉被其它块包含的外层块和噪音块
+      const rawBlocks = [...source.querySelectorAll('p, pre, blockquote, li, dd')]
+        .filter(el => !el.closest(NOISE_SELECTOR) && cleanText(el.innerText || el.textContent).length > 0);
+      const leafBlocks = rawBlocks.filter(el => !rawBlocks.some(other => other !== el && el.contains(other)));
+      let nodes = [], paragraphs = [];
+      for (const el of leafBlocks) {
+        const text = cleanText(el.innerText || el.textContent);
+        if (!text) continue;
+        if (el.tagName === 'PRE') {
+          for (const line of text.split(/\n+/).map(cleanText).filter(Boolean)) {
+            paragraphs.push(line);
+            nodes.push(el);
+          }
+        } else {
+          paragraphs.push(text);
+          nodes.push(el);
+        }
+      }
+      const sourceText = cleanText(source.innerText || source.textContent);
+      const blocksLen = paragraphs.join('').length;
+      // 文本块太少或覆盖不到容器主体（例如纯 div/br 排版）时，按换行回退拆分全文
+      if (blocksLen < 250 || blocksLen < sourceText.length * 0.35) {
+        paragraphs = sourceText.split(/\n+/).map(cleanText).filter(Boolean);
         nodes = paragraphs.map(() => (source === document.body ? null : source));
       }
+      const counts = new Map();
+      for (const n of nodes) if (n) counts.set(n, (counts.get(n) || 0) + 1);
+      readingTexts = paragraphs;
       readingNodes = nodes;
+      readingShared = nodes.map(n => !!n && (counts.get(n) > 1 || !/^(P|H[1-6]|LI|DD|DT)$/.test(n.tagName || '')));
+      lastSharedScrolled = null;
       clearHighlight();
       return { title: document.title, paragraphs };
     });
@@ -179,6 +293,7 @@
     isBusy = false;
     isPaused = false;
     lastHighlightedParagraph = -1;
+    lastSharedScrolled = null;
     clearHighlight();
     stopTicker();
     setBar(0);
@@ -355,6 +470,7 @@
     playToken++;
     allDone = false;
     lastHighlightedParagraph = -1;
+    lastSharedScrolled = null;
     clearHighlight();
     totalChars = text.length;
     scheduledChars = 0; scheduledDur = 0;
@@ -495,6 +611,7 @@
       isPaused = false;
       currentSessionId = msg.sessionId || 0;
       lastHighlightedParagraph = -1;
+      lastSharedScrolled = null;
       clearHighlight();
       if (typeof msg.volume === 'number') setVolume(msg.volume);
       totalChars = msg.totalChars || 0;

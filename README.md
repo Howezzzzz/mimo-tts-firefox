@@ -75,6 +75,7 @@ test/
   selftest.cjs       # 纯函数/流式解析/错误分类自检
   content-sim.cjs    # content.js 播放状态机模拟测试（Node DOM/AudioContext 桩）
   background-sim.cjs # background.js 段落流水线/导航/重试/快捷键集成测试
+  extract-sim.cjs    # 正文提取回归（pre 型长正文 + 页面噪音 <p>、段落高亮）
 .github/workflows/
   regression.yml   # GitHub Actions：语法检查 + 自检
 ```
@@ -87,6 +88,7 @@ test/
 node test/selftest.cjs
 node test/content-sim.cjs
 node test/background-sim.cjs
+node test/extract-sim.cjs
 ```
 
 ## 安全说明

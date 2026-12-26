@@ -120,3 +120,14 @@
     box-shadow: none !important;
   }
 }
+
+/* pre/div 型长正文：逐段高亮文字（CSS Custom Highlight API，不支持时自动跳过） */
+::highlight(mimo-reader-current-paragraph) {
+  background-color: rgba(255, 220, 90, .45);
+}
+
+@media (prefers-color-scheme: dark) {
+  ::highlight(mimo-reader-current-paragraph) {
+    background-color: rgba(251, 191, 36, .32);
+  }
+}
