@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "TTS Read Aloud",
-  "version": "1.6.1-guard",
+  "version": "1.5.3-offset",
   "description": "多引擎 TTS 朗读扩展（MiMo / AstraTTS / MOSS）",
   "permissions": ["activeTab", "storage", "unlimitedStorage", "contextMenus", "http://localhost/*", "http://127.0.0.1/*", "https://api.xiaomimimo.com/*"],
   "browser_action": {
@@ -27,12 +27,6 @@
     "16": "icons/icon.svg",
     "48": "icons/icon.svg",
     "128": "icons/icon.svg"
-  },
-  "commands": {
-    "read-page":   { "suggested_key": { "default": "Alt+Shift+R" }, "description": "开始/朗读本页正文" },
-    "toggle-read": { "suggested_key": { "default": "Alt+Shift+P" }, "description": "暂停/继续朗读" },
-    "next-para":   { "suggested_key": { "default": "Alt+Shift+N" }, "description": "下一段" },
-    "prev-para":   { "description": "上一段" }
   },
   "browser_specific_settings": {
     "gecko": {
