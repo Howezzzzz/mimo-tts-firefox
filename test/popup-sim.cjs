@@ -34,7 +34,7 @@ function makeEl(id, init = {}) {
 const allIds = [
   'app-version', 'engine', 'volume', 'volume-value', 'mimo-mode', 'mimo-settings', 'astra-settings', 'moss-settings',
   'mimo-api', 'mimo-apikey', 'mimo-model', 'mimo-voice-direct', 'mimo-voice-desc', 'mimo-optimize-preview',
-  'mimo-singing', 'mimo-speed', 'mimo-dialect', 'mimo-ref-url', 'mimo-ref-file', 'mimo-ref-status', 'mimo-ref-clear',
+  'mimo-singing', 'mimo-speed', 'mimo-dialect', 'mimo-ref-url', 'mimo-ref-pick', 'mimo-ref-status', 'mimo-ref-clear',
   'mimo-style-tag', 'mimo-stream', 'mimo-director-direct', 'mimo-director-template', 'mimo-server', 'mimo-director',
   'mimo-auto-director', 'astra-server', 'astra-avatar', 'astra-v2', 'moss-server', 'moss-ref-audio', 'mimo-voice',
   'mimo-refresh', 'astra-refresh', 'mimo-direct-box', 'mimo-server-box', 'mimo-v-preset', 'mimo-v-vd', 'mimo-v-vc',
@@ -57,6 +57,7 @@ const stored = {
   moss: { server: 'http://localhost:18083', refAudio: 'assets/audio/zh_1.wav' },
 };
 const sent = [];
+const tabsCreated = [];
 const browser = {
   storage: {
     local: {
@@ -64,8 +65,12 @@ const browser = {
       async set(obj) { Object.assign(stored, JSON.parse(JSON.stringify(obj.ttsSettings))); },
     },
   },
+  tabs: {
+    async create(opts) { tabsCreated.push(opts); return { id: 99 }; },
+  },
   runtime: {
     getManifest: () => ({ version: '1.6.2' }),
+    getURL: p => 'moz-extension://test/' + p,
     async sendMessage(msg) { sent.push(msg); return { ok: true, audioBase64: 'QUJD', format: 'wav' }; },
   },
 };
@@ -92,6 +97,12 @@ const wait = () => new Promise(r => setImmediate(r));
   assert.strictEqual(ids['mimo-singing'].checked, true);
   assert.strictEqual(ids['mimo-ref-url'].value, '');
   assert.match(ids['mimo-ref-status'].textContent, /已保存本地样本：audio\/mpeg，约 \d+ KB/);
+
+  // 1b. 选择文件按钮改为打开新标签页（避免 Firefox 弹窗被文件选择框关闭）
+  ids['mimo-ref-pick'].dispatch('click');
+  await wait();
+  assert.strictEqual(tabsCreated.length, 1);
+  assert.strictEqual(tabsCreated[0].url, 'moz-extension://test/voiceclone.html');
 
   // 2. 导演模板按钮
   ids['mimo-director-template'].dispatch('click');
@@ -146,7 +157,6 @@ const wait = () => new Promise(r => setImmediate(r));
   // 6. 清除参考音频后保存 → refAudio 为空，不回退旧样本
   ids['mimo-ref-clear'].dispatch('click');
   assert.match(ids['mimo-ref-status'].textContent, /已清除参考音频/);
-  assert.strictEqual(ids['mimo-ref-file'].value, '');
   assert.strictEqual(ids['mimo-ref-url'].value, '');
   ids['save-btn'].dispatch('click');
   await wait(); await wait();

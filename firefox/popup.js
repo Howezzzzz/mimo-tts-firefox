@@ -61,34 +61,16 @@ function renderRefStatus(note) {
   }
   status.textContent = url ? `当前使用音频 URL：${url}` : '未选择参考音频';
 }
-$('mimo-ref-file').addEventListener('change', () => {
-  const f = $('mimo-ref-file').files[0];
-  if (!f) return;
-  const isMp3 = /\.mp3$/i.test(f.name) || /^audio\/(mpeg|mp3)$/i.test(f.type || '');
-  const isWav = /\.wav$/i.test(f.name) || /^audio\/(x-)?wav(e)?$/i.test(f.type || '');
-  if (!isMp3 && !isWav) {
-    renderRefStatus('仅支持 mp3 / wav 音频，未替换当前样本');
-    return;
-  }
-  if (Math.ceil(f.size / 3) * 4 + 64 > 10 * 1024 * 1024) {
-    renderRefStatus('Base64 编码后超过 10MB，未替换当前样本；请压缩或改用音频 URL');
-    return;
-  }
-  const dataMime = isWav ? 'audio/wav' : 'audio/mpeg';
-  const reader = new FileReader();
-  reader.onload = () => {
-    const res = String(reader.result || '');
-    const b64 = res.includes(',') ? res.slice(res.indexOf(',') + 1) : res;
-    refAudioDataUri = `data:${dataMime};base64,${b64}`;
-    renderRefStatus();
-  };
-  reader.onerror = () => { renderRefStatus('读取失败，未替换当前样本'); };
-  reader.readAsDataURL(f);
+// Firefox 打开系统文件选择框会关闭扩展弹窗，改在新标签页（voiceclone.html）里选择并直接保存
+$('mimo-ref-pick').addEventListener('click', async () => {
+  try { await persistSettings(); } catch { /* 即使保存失败也允许打开选择页 */ }
+  browser.tabs.create({ url: browser.runtime.getURL('voiceclone.html') }).catch(() => {
+    renderRefStatus('无法打开参考音频选择页，请改填音频 URL');
+  });
 });
 $('mimo-ref-url').addEventListener('input', () => renderRefStatus());
 $('mimo-ref-clear').addEventListener('click', () => {
   refAudioDataUri = '';
-  $('mimo-ref-file').value = '';
   $('mimo-ref-url').value = '';
   renderRefStatus('已清除参考音频（点击“保存设置”后生效）');
 });
@@ -166,7 +148,6 @@ async function loadSettings() {
   const storedRef = s.mimo?.refAudio || '';
   refAudioDataUri = storedRef.startsWith('data:') ? storedRef : '';
   $('mimo-ref-url').value = storedRef.startsWith('http') ? storedRef : '';
-  $('mimo-ref-file').value = '';
   renderRefStatus();
   $('mimo-style-tag').value = s.mimo?.styleTag || '';
   $('mimo-stream').checked = s.mimo?.stream || false;
@@ -259,8 +240,8 @@ $('test-btn').addEventListener('click', async () => {
   }
 });
 
-// 保存设置
-$('save-btn').addEventListener('click', async () => {
+// 持久化当前表单
+async function persistSettings() {
   const prev = (await browser.storage.local.get('ttsSettings')).ttsSettings || {};
   const prevMimo = prev.mimo || {};
   const mimoMode = $('mimo-mode').value;
@@ -292,6 +273,12 @@ $('save-btn').addEventListener('click', async () => {
     },
   };
   await browser.storage.local.set({ ttsSettings: settings });
+  return settings;
+}
+
+// 保存设置
+$('save-btn').addEventListener('click', async () => {
+  await persistSettings();
   const status = $('save-status');
   status.textContent = '已保存';
   setTimeout(() => { status.textContent = ''; }, 2000);

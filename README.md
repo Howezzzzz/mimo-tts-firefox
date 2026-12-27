@@ -17,7 +17,7 @@
 - **导演模式**：自然语言风格指令或角色·场景·指导三段式；弹窗提供「导演模板」一键填入
 - **音色设计默认描述**：voicedesign 音色描述留空时使用默认「自然、清晰、温柔的标准普通话女声」
 - **弹窗试听**：输入试听文本，直接用当前未保存的表单配置合成并播放；仅官方 API 直连模式可用
-- **参考音频管理**：显示已保存本地样本的 MIME 与大小；无效/超限文件不覆盖旧样本；可一键清除参考音频（保存后生效）
+- **参考音频管理**：显示已保存本地样本的 MIME 与大小；无效/超限文件不覆盖旧样本；可一键清除参考音频（保存后生效）；因 Firefox 弹窗会被系统文件选择框关闭，选择本地文件改在常驻标签页 `voiceclone.html` 中完成并直接保存、自动返回
 - **音频标签**：正文或选中文字中可直接写 `(风格)` 或 `[叹气]` `[轻笑]` `[屏息]` 等细粒度标签，原样发送给模型；唱歌需预置音色且自动放在最前
 - **智能润色**：voicedesign 模式支持 `audio.optimize_text_preview`
 - **低延迟流式播放**：`mimo-v2.5-tts` 流式请求按 SSE 增量到达即送入 Web Audio 边收边播（PCM16LE 24kHz，片段结束再计入进度）；voicedesign / voiceclone 的流式按官方说明整段返回
@@ -79,7 +79,9 @@ firefox/
   content.js       # 正文提取、段落高亮、浮标、控制面板、Web Audio 播放队列
   content.css      # 浮标、面板、高亮与深色样式
   popup.html       # 设置面板（含音量滑块、主题变量）
-  popup.js         # 设置读写、音量实时调节、版本号读取
+  popup.js         # 设置读写、音量实时调节、版本号读取、试听与参考音频管理
+  voiceclone.html  # 音色复刻参考音频选择页（新标签页打开，避免弹窗被文件选择框关闭）
+  voiceclone.js    # 参考音频校验、写入 storage、自动关闭
   icons/           # 图标
 test/
   selftest.cjs       # 纯函数/流式解析/错误分类自检
@@ -87,6 +89,7 @@ test/
   background-sim.cjs # background.js 段落流水线/导航/重试/快捷键/试听消息集成测试
   extract-sim.cjs    # 正文提取回归（pre 型长正文 + 页面噪音 <p>、段落高亮）
   popup-sim.cjs      # popup.js 表单联动（新字段、试听、参考音频状态/清除、保存）
+  voiceclone-sim.cjs # 参考音频选择页（格式/大小校验、保存、自动关闭、清除）
 .github/workflows/
   regression.yml   # GitHub Actions：语法检查 + 自检
 ```
@@ -101,6 +104,7 @@ node test/content-sim.cjs
 node test/background-sim.cjs
 node test/extract-sim.cjs
 node test/popup-sim.cjs
+node test/voiceclone-sim.cjs
 ```
 
 ## 安全说明

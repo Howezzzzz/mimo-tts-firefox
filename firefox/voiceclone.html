@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>选择音色复刻参考音频 - MiMo TTS Reader</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f8f9fa; --card: #ffffff; --text: #333333; --label: #555555; --muted: #888888;
+  --border: #e9ecef; --input-bg: #ffffff; --input-border: #c6d0dc; --err: #b3261e; --ok: #287b43;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1f2124; --card: #26282c; --text: #eeeeee; --label: #c3cad3; --muted: #8f98a6;
+    --border: #3a3d42; --input-bg: #2a2d31; --input-border: #484b50; --err: #ffb4ab; --ok: #9ed6b0;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px 16px; background: var(--bg); color: var(--text); font-family: -apple-system, "Segoe UI", sans-serif; font-size: 14px; }
+.card { max-width: 560px; margin: 0 auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; box-shadow: 0 4px 16px rgba(0, 0, 0, .12); }
+h1 { margin: 0 0 8px; font-size: 18px; }
+.hint { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 8px 0; }
+input[type="file"] { display: block; width: 100%; margin: 14px 0; padding: 12px; border: 1px dashed var(--input-border); border-radius: 8px; background: var(--input-bg); color: var(--text); font-size: 13px; }
+.status { min-height: 20px; margin: 8px 0; font-size: 13px; color: var(--muted); word-break: break-word; }
+.status.ok { color: var(--ok); }
+.status.err { color: var(--err); }
+.current { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; line-height: 1.5; word-break: break-all; }
+.current strong { color: var(--label); }
+.actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+button { padding: 8px 14px; border: 0; border-radius: 6px; font-size: 13px; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+.btn-primary { background: #4A90D9; color: #fff; }
+.btn-secondary { background: #6c757d; color: #fff; }
+</style>
+</head>
+<body>
+<main class="card">
+  <h1>选择音色复刻参考音频</h1>
+  <p class="hint">仅支持 mp3 / wav，Base64 编码后不超过 10MB。Firefox 打开系统文件选择框时会关闭扩展弹窗，所以改在本页选择；选好后会自动保存到扩展并关闭本页。</p>
+  <input type="file" id="ref-file" accept=".mp3,.wav,audio/mpeg,audio/mp3,audio/wav">
+  <p id="status" class="status">请选择参考音频文件</p>
+  <div class="current"><strong>当前保存：</strong><span id="current">读取中…</span></div>
+  <div class="actions">
+    <button type="button" id="clear-btn" class="btn-secondary" disabled>清除已保存样本</button>
+    <button type="button" id="close-btn" class="btn-primary">关闭页面</button>
+  </div>
+  <p class="hint">保存成功后会自动关闭本页，重新打开扩展弹窗即可看到并试听。若弹窗里同时填写了音频 URL，URL 仍优先于本地样本。</p>
+</main>
+<script src="voiceclone.js"></script>
+</body>
+</html>
