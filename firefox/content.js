@@ -384,7 +384,7 @@
   }
 
   // ── 进度显示：进度条 + 剩余时间 ──
-  let totalChars = 0, scheduledChars = 0, scheduledDur = 0, timelineStart = 0;
+  let totalChars = 0, scheduledChars = 0, scheduledDur = 0, timelineStart = 0, secPerChar = 0;
   let ticker = null;
 
   function fmtRemain(sec) {
@@ -398,10 +398,10 @@
   }
 
   function updateProgress() {
-    if (!audioCtx || !totalChars || !scheduledChars || !timelineStart) return;
+    if (!audioCtx || !totalChars || !timelineStart) return;
     syncCurrentParagraph();
-    // 总时长按字数外推；暂停时 currentTime 冻结，剩余自动不变
-    const estTotal = scheduledDur * (totalChars / scheduledChars);
+    // 总时长按已播音频的平均字速外推（流式首段未完成时用 0.3s/字占位）；暂停时 currentTime 冻结，剩余自动不变
+    const estTotal = totalChars * (secPerChar > 0 ? secPerChar : 0.3);
     const elapsed = Math.max(0, audioCtx.currentTime - timelineStart);
     const pct = estTotal > 0 ? Math.min(99, (elapsed / estTotal) * 100) : 0;
     setBar(pct);
@@ -433,6 +433,7 @@
   let queue = [];
   let scheduling = false;
   let timelineEntries = [];
+  let pcmCarry = null;
 
   function ensureMasterGain() {
     if (!audioCtx) return null;
@@ -454,8 +455,11 @@
 
   function getCtx() {
     if (!audioCtx || audioCtx.state === 'closed') {
-      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const Ctor = window.AudioContext || window.webkitAudioContext;
+      try { audioCtx = new Ctor({ sampleRate: 24000 }); }
+      catch { audioCtx = new Ctor(); }
       masterGain = null;
+      pcmCarry = null;
     }
     ensureMasterGain();
     if (audioCtx.state === 'suspended' && !isPaused) audioCtx.resume().catch(() => {});
@@ -473,7 +477,7 @@
     lastSharedScrolled = null;
     clearHighlight();
     totalChars = text.length;
-    scheduledChars = 0; scheduledDur = 0;
+    scheduledChars = 0; scheduledDur = 0; secPerChar = 0;
     setBar(0);
     document.getElementById('tts-prog-txt').textContent = '--:--';
     startTicker();
@@ -491,6 +495,7 @@
     timelineEntries = [];
     nextStartAt = 0;
     timelineStart = 0;
+    pcmCarry = null;
   }
 
   // 按 Web Audio 时间轴判断当前真正在响的段落，避免预取/提前解码导致高亮跑在声音前面
@@ -523,12 +528,42 @@
     return bytes.buffer;
   }
 
-  function enqueueChunk(b64, format, index, total, chunkLen, totChars, paragraphIndex) {
+  // 官方流式返回 24kHz PCM16LE mono 原始字节；按增量创建 AudioBuffer 直接排进时间轴，边收边播
+  function decodePcm16(ctx, item) {
+    if (item.streamFirst) pcmCarry = null;
+    const bin = atob(item.b64);
+    const incoming = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) incoming[i] = bin.charCodeAt(i);
+    let bytes;
+    if (pcmCarry !== null) {
+      bytes = new Uint8Array(1 + incoming.length);
+      bytes[0] = pcmCarry;
+      bytes.set(incoming, 1);
+      pcmCarry = null;
+    } else {
+      bytes = incoming;
+    }
+    if (bytes.length % 2 === 1) {
+      pcmCarry = bytes[bytes.length - 1];
+      bytes = bytes.subarray(0, bytes.length - 1);
+    }
+    if (!bytes.length) return null;
+    const samples = new Float32Array(bytes.length / 2);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+    for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
+    const buffer = ctx.createBuffer(1, samples.length, 24000);
+    try { buffer.copyToChannel(samples, 0); }
+    catch { buffer.getChannelData(0).set(samples); }
+    return buffer;
+  }
+
+  function enqueueChunk(b64, format, index, total, chunkLen, totChars, paragraphIndex, streamFirst) {
     queue.push({
       b64,
       format,
       chunkLen: chunkLen || 0,
       paragraphIndex: typeof paragraphIndex === 'number' ? paragraphIndex : -1,
+      streamFirst: !!streamFirst,
     });
     if (totChars) totalChars = totChars;
     pump();
@@ -543,7 +578,12 @@
         const item = queue.shift();
         let audioBuffer = null;
         try {
-          audioBuffer = await getCtx().decodeAudioData(b64ToArrayBuffer(item.b64));
+          if (item.format === 'pcm16') {
+            audioBuffer = decodePcm16(getCtx(), item);
+            if (!audioBuffer) continue;
+          } else {
+            audioBuffer = await getCtx().decodeAudioData(b64ToArrayBuffer(item.b64));
+          }
         } catch (e) {
           console.warn('TTS decode failed, chunk skipped:', e.message);
           continue;
@@ -558,7 +598,10 @@
         src.start(startAt);
         nextStartAt = startAt + audioBuffer.duration;
         scheduledDur = nextStartAt - timelineStart;
-        scheduledChars += item.chunkLen;
+        if (item.chunkLen > 0) {
+          scheduledChars += item.chunkLen;
+          if (scheduledChars > 0 && scheduledDur > 0) secPerChar = scheduledDur / scheduledChars;
+        }
         activeSources.push(src);
         if (item.paragraphIndex >= 0) {
           timelineEntries.push({ paragraphIndex: item.paragraphIndex, startAt, endAt: nextStartAt });
@@ -615,7 +658,7 @@
       clearHighlight();
       if (typeof msg.volume === 'number') setVolume(msg.volume);
       totalChars = msg.totalChars || 0;
-      scheduledChars = 0; scheduledDur = 0;
+      scheduledChars = 0; scheduledDur = 0; secPerChar = 0;
       setBar(0);
       document.getElementById('tts-prog-txt').textContent = '--:--';
       if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
@@ -623,7 +666,12 @@
       startTicker();
     }
     if (msg.type === 'playChunk') {
-      enqueueChunk(msg.audioBase64, msg.format, msg.index, msg.total, msg.chunkLen, msg.totalChars, msg.paragraphIndex);
+      enqueueChunk(msg.audioBase64, msg.format, msg.index, msg.total, msg.chunkLen, msg.totalChars, msg.paragraphIndex, msg.streamFirst);
+    }
+    if (msg.type === 'playChunkChars') {
+      const len = Number(msg.chunkLen) || 0;
+      scheduledChars += len;
+      if (scheduledChars > 0 && scheduledDur > 0) secPerChar = scheduledDur / scheduledChars;
     }
     if (msg.type === 'playEnd') {
       if (isBusy) { allDone = true; checkDone(); }

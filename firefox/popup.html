@@ -40,6 +40,10 @@ input[type="checkbox"] { margin-right: 6px; }
 .btn-save { width: 100%; padding: 10px; background: #28a745; color: white; font-size: 14px; font-weight: 600; }
 .btn-save:hover { background: #218838; }
 .status { text-align: center; padding: 4px; font-size: 12px; color: #28a745; min-height: 20px; }
+.test-box { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--input-border); }
+.test-box .row .hint { flex: 1; margin: 0; }
+#test-audio { width: 100%; margin-top: 6px; }
+#mimo-ref-clear { margin-bottom: 8px; }
 </style>
 </head>
 <body>
@@ -92,26 +96,64 @@ input[type="checkbox"] { margin-right: 6px; }
         <option value="Milo">Milo（英文男）</option>
         <option value="Dean">Dean（英文男）</option>
       </select>
+      <label><input type="checkbox" id="mimo-singing"> 唱歌模式（仅预置音色；自动在开头加 (唱歌)）</label>
     </div>
     <!-- 音色设计 -->
     <div id="mimo-v-vd" class="hidden">
-      <label>音色描述（决定声音长相，1-4 句，中英文均可）</label>
-      <textarea id="mimo-voice-desc" placeholder="例：一位年迈的老先生，带北方口音的普通话，语速缓慢而沉稳，嗓音略带沙哑，饱经风霜地讲故事"></textarea>
-      <label><input type="checkbox" id="mimo-optimize-preview"> 智能润色文本（optimize_text_preview）</label>
+      <label>音色描述（决定声音长相，1-4 句，中英文均可；留空用默认温柔女声）</label>
+      <textarea id="mimo-voice-desc" placeholder="留空使用默认：自然、清晰、温柔的标准普通话女声。也可写：一位年迈的老先生，带北方口音的普通话，语速缓慢而沉稳，嗓音略带沙哑，饱经风霜地讲故事"></textarea>
+      <label><input type="checkbox" id="mimo-optimize-preview"> 智能润色文本（audio.optimize_text_preview）</label>
     </div>
     <!-- 音色复刻 -->
     <div id="mimo-v-vc" class="hidden">
-      <label>参考音频（几秒即可，wav/mp3，建议≤10MB）</label>
-      <input type="file" id="mimo-ref-file" accept="audio/*">
-      <div class="hint" id="mimo-ref-status">未选择（当前已保存的音频不会显示）</div>
+      <label>参考音频（仅支持 mp3 / wav，Base64 编码后≤10MB）</label>
+      <input type="file" id="mimo-ref-file" accept=".mp3,.wav,audio/mpeg,audio/mp3,audio/wav">
+      <div class="hint" id="mimo-ref-status">未选择参考音频</div>
+      <button type="button" class="btn btn-sm" id="mimo-ref-clear">清除已保存的参考音频</button>
       <label>或直接填音频 URL</label>
       <input type="text" id="mimo-ref-url" placeholder="https://.../ref.wav（优先于本地文件）">
     </div>
-    <label>开头风格标签（可选，拼在文本最前面）</label>
-    <input type="text" id="mimo-style-tag" placeholder="如：唱歌 / 东北话 / 温柔 开心；留空不加">
-    <label>风格/导演指令（可选，自然语言）</label>
-    <textarea id="mimo-director-direct" placeholder="一句话风格，或导演模式：角色/场景/指导 三要素"></textarea>
-    <label><input type="checkbox" id="mimo-stream"> 流式请求（pcm16，首包更快）</label>
+    <label>语速（自然语言指令，默认正常不附加）</label>
+    <select id="mimo-speed">
+      <option value="1">很慢</option>
+      <option value="3">偏慢</option>
+      <option value="5" selected>正常</option>
+      <option value="7">偏快</option>
+      <option value="9">很快</option>
+    </select>
+    <label>方言（可选，自动加入开头风格标签）</label>
+    <select id="mimo-dialect">
+      <option value="">无</option>
+      <option value="东北话">东北话</option>
+      <option value="四川话">四川话</option>
+      <option value="河南话">河南话</option>
+      <option value="粤语">粤语</option>
+    </select>
+    <label>其他风格标签（可选，自动合并到开头前缀）</label>
+    <input type="text" id="mimo-style-tag" list="mimo-style-presets" placeholder="如：温柔 开心 / 磁性 慵懒 / 御姐音；不用加括号">
+    <datalist id="mimo-style-presets">
+      <option value="开心"></option><option value="温柔"></option><option value="慵懒"></option><option value="俏皮"></option>
+      <option value="磁性"></option><option value="深沉"></option><option value="严肃"></option><option value="清亮"></option>
+      <option value="空灵"></option><option value="甜美"></option><option value="沙哑"></option><option value="御姐音"></option>
+      <option value="大叔音"></option><option value="正太音"></option><option value="夹子音"></option><option value="台湾腔"></option>
+      <option value="孙悟空"></option><option value="林黛玉"></option>
+    </datalist>
+    <div class="hint">唱歌开关、方言与这里的标签会自动合并成一个前缀，例如 (唱歌 东北话 温柔 开心) 放在正文最前；正文或选中文字里可直接写 (风格) 或 [叹气] [轻笑] [屏息] 等音频标签。</div>
+    <div class="row" style="justify-content:space-between; align-items:center; margin-bottom:4px">
+      <label style="margin:0">风格/导演指令（可选，自然语言）</label>
+      <button type="button" class="btn btn-sm" id="mimo-director-template">导演模板</button>
+    </div>
+    <textarea id="mimo-director-direct" placeholder="一句话风格；或导演模式：&#10;角色：…&#10;场景：…&#10;指导：…"></textarea>
+    <label><input type="checkbox" id="mimo-stream"> 流式请求（pcm16，预置音色低延迟边收边播；voicedesign / voiceclone 整段返回）</label>
+    <div class="test-box">
+      <label>试听当前设置（仅官方 API 直连，使用表单里未保存的值）</label>
+      <textarea id="test-text" rows="2" placeholder="输入要试听的文字">你好，这是 MiMo TTS Reader 的试听。</textarea>
+      <div class="row">
+        <button type="button" class="btn btn-primary" id="test-btn">试听</button>
+        <span class="hint" id="test-status" style="margin:0"></span>
+      </div>
+      <audio id="test-audio" controls hidden></audio>
+    </div>
   </div>
   <!-- 本地服务模式 -->
   <div id="mimo-server-box" class="hidden">

@@ -3,7 +3,7 @@
 const DEFAULTS = {
   engine: 'mimo',
   volume: 80,
-  mimo: { mode: 'direct', server: 'http://localhost:18900', api: 'https://api.xiaomimimo.com/v1/chat/completions', apiKey: '', model: 'mimo-v2.5-tts', voice: 'mimo_default', voiceDesc: '', optimizePreview: false, refAudio: '', styleTag: '', stream: false, director: '', autoDirector: false },
+  mimo: { mode: 'direct', server: 'http://localhost:18900', api: 'https://api.xiaomimimo.com/v1/chat/completions', apiKey: '', model: 'mimo-v2.5-tts', voice: 'mimo_default', voiceDesc: '', optimizePreview: false, refAudio: '', styleTag: '', singingMode: false, dialect: '', speed: 5, stream: false, director: '', autoDirector: false },
   astra: { server: 'http://localhost:5000', avatar: 'chenxing', useV2: false },
   moss: { server: 'http://localhost:18083', refAudio: 'assets/audio/zh_1.wav' },
 };
@@ -89,38 +89,77 @@ function bytesToB64(bytes) {
   return btoa(b64);
 }
 
-async function synthesizeMiMoDirect(text, cfg) {
+// ── 官方风格控制 / 语速 / 音色设计默认描述 ──
+const DEFAULT_VOICE_DESC = '自然、清晰、温柔的标准普通话女声';
+
+// 1-9 语速档位映射为自然语言；5（正常）不附加指令，保持旧请求行为
+function speedInstruction(speed) {
+  const n = Number(speed);
+  if (!Number.isFinite(n) || n === 5) return '';
+  if (n <= 2) return '语速很慢，每个字都慢慢说';
+  if (n <= 4) return '语速偏慢，从容不迫';
+  if (n <= 6) return '正常语速，自然流畅';
+  if (n <= 8) return '语速偏快，节奏明快';
+  return '语速很快，快速朗读';
+}
+
+function mergeDirectorAndSpeed(director, speed) {
+  const parts = [];
+  const d = String(director || '').trim();
+  if (d) parts.push(d);
+  const sp = speedInstruction(speed);
+  if (sp) parts.push(sp);
+  return parts.join('。');
+}
+
+// 唱歌 + 方言 + 其它风格标签合并成开头 (风格1 风格2 ...) 前缀；唱歌仅预置模型支持
+function buildStylePrefix(cfg, model) {
+  const tags = [];
+  if (cfg?.singingMode) {
+    if (model !== 'mimo-v2.5-tts') throw ttsError('唱歌模式仅支持 mimo-v2.5-tts', { retryable: false });
+    tags.push('唱歌');
+  }
+  const dialect = String(cfg?.dialect || '').trim();
+  if (dialect) tags.push(dialect);
+  const style = String(cfg?.styleTag || '').trim();
+  if (style) tags.push(style);
+  return tags.length ? `(${tags.join(' ')})` : '';
+}
+
+async function synthesizeMiMoDirect(text, cfg, opts = {}) {
   const url = (cfg.api || 'https://api.xiaomimimo.com/v1/chat/completions').trim();
   if (!cfg.apiKey) throw ttsError('MiMo 未配置 API Key', { retryable: false });
   const model = cfg.model || 'mimo-v2.5-tts';
   const instr = (cfg.director || '').trim();
+  if (cfg.singingMode && model !== 'mimo-v2.5-tts') throw ttsError('唱歌模式仅支持 mimo-v2.5-tts', { retryable: false });
 
   const messages = [];
   const audio = { format: cfg.stream ? 'pcm16' : 'wav' };
   const payload = { model, messages, audio, temperature: 0.3 };
+  const userContent = mergeDirectorAndSpeed(instr, cfg.speed);
 
   if (model === 'mimo-v2.5-tts-voicedesign') {
-    // user 消息 = 音色描述（必填）；可叠加风格指令
-    if (!cfg.voiceDesc || !cfg.voiceDesc.trim()) throw ttsError('音色设计模式需填写音色描述', { retryable: false });
-    let userText = cfg.voiceDesc.trim();
-    if (instr) userText += '\n\n' + instr;
+    // user 消息 = 音色描述（留空用默认描述）；可叠加风格/语速指令；optimize_text_preview 属于 audio 参数
+    let userText = String(cfg.voiceDesc || '').trim() || DEFAULT_VOICE_DESC;
+    if (userContent) userText += '\n\n' + userContent;
     messages.push({ role: 'user', content: userText });
-    if (cfg.optimizePreview) payload.optimize_text_preview = true;
+    if (cfg.optimizePreview) audio.optimize_text_preview = true;
   } else if (model === 'mimo-v2.5-tts-voiceclone') {
-    // user 消息 = 空字符串；audio.voice = 参考音频 dataURI/URL
+    // user 消息 = 自然语言指令（可空字符串）；audio.voice = 参考音频 dataURI/URL
     if (!cfg.refAudio) throw ttsError('音色复刻模式需先上传参考音频或填写音频 URL', { retryable: false });
-    messages.push({ role: 'user', content: instr });
+    messages.push({ role: 'user', content: userContent });
     audio.voice = cfg.refAudio;
   } else {
-    // 标准预置音色：user 消息可选（风格/导演指令）
-    if (instr) messages.push({ role: 'user', content: instr });
+    // 标准预置音色：user 消息可选（风格/导演/语速指令）
+    if (userContent) messages.push({ role: 'user', content: userContent });
     audio.voice = cfg.voice || 'mimo_default';
   }
   messages.push({ role: 'assistant', content: text });
 
   if (cfg.stream) {
     payload.stream = true;
-    return streamMiMoDirect(payload, url, cfg);
+    const onPcm = typeof opts.onPcm === 'function' ? opts.onPcm : null;
+    return streamMiMoDirect(payload, url, cfg, onPcm);
   }
 
   const controller = new AbortController();
@@ -153,7 +192,7 @@ async function synthesizeMiMoDirect(text, cfg) {
   }
 }
 
-async function streamMiMoDirect(payload, url, cfg) {
+async function streamMiMoDirect(payload, url, cfg, onPcm = null) {
   const controller = new AbortController();
   activeController = controller;
   let abortReason = null;
@@ -201,7 +240,13 @@ async function streamMiMoDirect(payload, url, cfg) {
       const d = obj.choices?.[0]?.delta?.audio?.data;
       if (!d) return;
       try {
-        pcmChunks.push(Uint8Array.from(atob(d), c => c.charCodeAt(0)));
+        // 先校验 Base64 合法性；实时流式播放时立刻交给内容脚本，不再攒完整段 WAV
+        if (onPcm) {
+          atob(d);
+          onPcm(d);
+        } else {
+          pcmChunks.push(Uint8Array.from(atob(d), c => c.charCodeAt(0)));
+        }
         gotAudio = true;
       } catch { /* 忽略坏块 */ }
     };
@@ -252,7 +297,8 @@ async function streamMiMoDirect(payload, url, cfg) {
     flushData();
 
     if (errMsg) throw ttsError('MiMo 流式错误: ' + errMsg, { retryable: true });
-    if (!gotAudio || pcmChunks.length === 0) throw ttsError('MiMo 流式响应未收到音频', { retryable: true });
+    if (!gotAudio || (!onPcm && pcmChunks.length === 0)) throw ttsError('MiMo 流式响应未收到音频', { retryable: true });
+    if (onPcm) return { streamed: true };
 
     const totalLen = pcmChunks.reduce((s, c) => s + c.length, 0);
     const pcm = new Uint8Array(totalLen);
@@ -277,8 +323,8 @@ async function streamMiMoDirect(payload, url, cfg) {
 }
 
 // ── 本地 tts-platform 服务模式（/synthesize/stream SSE）──
-async function synthesizeMiMo(text, cfg) {
-  if ((cfg.mode || 'server') === 'direct') return synthesizeMiMoDirect(text, cfg);
+async function synthesizeMiMo(text, cfg, opts = {}) {
+  if ((cfg.mode || 'server') === 'direct') return synthesizeMiMoDirect(text, cfg, opts);
   const body = { text, voice: cfg.voice, director_instruction: cfg.director, auto_director: cfg.autoDirector, model: cfg.model || 'mimo-v2.5-tts', audio_format: 'wav' };
   const resp = await fetch(`${cfg.server}/synthesize/stream`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!resp.ok) throw await httpError(resp, 'MiMo');
@@ -352,10 +398,10 @@ async function synthesizeMoss(text, cfg) {
   return { audioBase64: b64, format: 'wav' };
 }
 
-async function synthesize(text) {
+async function synthesize(text, opts = {}) {
   const s = await getSettings();
   switch (s.engine) {
-    case 'mimo': return synthesizeMiMo(text, s.mimo);
+    case 'mimo': return synthesizeMiMo(text, s.mimo, opts);
     case 'astra': return synthesizeAstra(text, s.astra);
     case 'moss': return synthesizeMoss(text, s.moss);
     default: throw new Error('未知引擎: ' + s.engine);
@@ -435,12 +481,11 @@ let activeSession = null; // { tabId, chunks }
 let activeChunkIndex = -1;
 
 async function applyStyleTag(chunks) {
-  try {
-    const s = await getSettings();
-    if (s.engine === 'mimo' && (s.mimo.mode || 'direct') === 'direct' && s.mimo.styleTag) {
-      chunks[0].text = `(${s.mimo.styleTag.trim()})` + chunks[0].text;
-    }
-  } catch { /* 忽略 */ }
+  let s = null;
+  try { s = await getSettings(); } catch { return; }
+  if (s.engine !== 'mimo' || (s.mimo.mode || 'direct') !== 'direct') return;
+  const prefix = buildStylePrefix(s.mimo, s.mimo.model || 'mimo-v2.5-tts');
+  if (prefix) chunks[0].text = prefix + chunks[0].text;
 }
 
 async function startChunks(chunks, tabId) {
@@ -487,11 +532,32 @@ async function runPipeline(chunks, tabId, startIndex = 0) {
       let r = null;
       for (let attempt = 0; attempt < 3 && !r; attempt++) {
         if (token !== synthToken) return;
+        let emitted = false;
+        let firstDelta = true;
         try {
-          r = await synthesize(chunk.text);
+          // 直连流式（pcm16）时每个音频增量立即发给页面边收边播；其它引擎/非流式返回完整 WAV
+          r = await synthesize(chunk.text, {
+            onPcm: (pcmBase64) => {
+              if (token !== synthToken) return;
+              emitted = true;
+              browser.tabs.sendMessage(tabId, {
+                type: 'playChunk',
+                audioBase64: pcmBase64,
+                format: 'pcm16',
+                index: doneCount - 1,
+                total: todoCount,
+                chunkLen: 0,
+                totalChars,
+                paragraphIndex: chunk.paragraphIndex,
+                streamFirst: firstDelta,
+              }).catch(() => {});
+              firstDelta = false;
+            },
+          });
         } catch (e) {
           if (token !== synthToken) return;
-          if (!isRetryableError(e) || attempt === 2) throw e;
+          // 已经播出部分音频的流不再重试，避免重复内容；首包前失败仍可重试
+          if (emitted || !isRetryableError(e) || attempt === 2) throw e;
           const waitMs = e.retryAfterMs ?? (attempt === 0 ? 1000 : 2000);
           await new Promise(res => setTimeout(res, waitMs));
           if (token !== synthToken) return;
@@ -499,6 +565,16 @@ async function runPipeline(chunks, tabId, startIndex = 0) {
       }
       if (!r) throw new Error('TTS 合成返回空结果');
       if (token !== synthToken) return;
+      if (r.streamed) {
+        // 流式增量本身不带字数，片段结束后一次性计入进度/剩余时间估算
+        browser.tabs.sendMessage(tabId, {
+          type: 'playChunkChars',
+          chunkLen: chunk.text.length,
+          index: doneCount - 1,
+          total: todoCount,
+        }).catch(() => {});
+        continue;
+      }
       browser.tabs.sendMessage(tabId, {
         type: 'playChunk',
         audioBase64: r.audioBase64,
@@ -556,6 +632,24 @@ async function startArticleReading(tabId) {
   const chunks = buildChunks(resp.data.paragraphs, true);
   if (!chunks.length) throw new Error('没有识别到可朗读的正文');
   await startChunks(chunks, tabId);
+}
+
+// 弹窗试听：使用当前未保存的表单配置，仅支持 MiMo 官方 API 直连
+async function synthesizeTestMessage(msg) {
+  const text = String(msg?.text || '').trim();
+  if (!text) return { ok: false, error: '请输入试听文本' };
+  const raw = msg?.mimo || {};
+  if ((raw.mode || 'direct') !== 'direct') return { ok: false, error: '试听仅支持 MiMo 官方 API 直连' };
+  const cfg = { ...DEFAULTS.mimo, ...raw };
+  if (!cfg.apiKey) return { ok: false, error: 'MiMo 未配置 API Key' };
+  const model = cfg.model || 'mimo-v2.5-tts';
+  try {
+    const prefix = buildStylePrefix(cfg, model);
+    const r = await synthesizeMiMoDirect(prefix + text, cfg, {});
+    return { ok: true, audioBase64: r.audioBase64, format: r.format || 'wav' };
+  } catch (e) {
+    return { ok: false, error: e?.message || String(e) };
+  }
 }
 
 function cancelTaskForTab(tabId) {
@@ -629,6 +723,9 @@ if (browser.tabs?.onUpdated) {
 
 // ── 消息监听 ──
 browser.runtime.onMessage.addListener((msg, sender) => {
+  if (msg.type === 'synthesizeTest') {
+    return synthesizeTestMessage(msg);
+  }
   if (msg.type === 'synthesize') {
     if (sender.tab?.id) {
       startSelectionReading(msg.text, sender.tab.id).catch(e => {

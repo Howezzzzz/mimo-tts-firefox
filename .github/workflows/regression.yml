@@ -30,3 +30,4 @@ jobs:
           node test/content-sim.cjs
           node test/background-sim.cjs
           node test/extract-sim.cjs
+          node test/popup-sim.cjs

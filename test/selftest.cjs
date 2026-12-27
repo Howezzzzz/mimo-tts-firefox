@@ -11,7 +11,7 @@ const stub = {
 let fetchImpl = () => Promise.reject(new Error('fetch not mocked'));
 const api = new Function(
   'browser', 'fetch',
-  src + '; return { splitText, buildChunks, findNavigationIndex, buildMiMoWavHeader, synthesizeMiMoDirect, isRetryableError };',
+  src + '; return { splitText, buildChunks, findNavigationIndex, buildMiMoWavHeader, synthesizeMiMoDirect, isRetryableError, buildStylePrefix, speedInstruction, mergeDirectorAndSpeed, DEFAULT_VOICE_DESC };',
 )(stub, (...args) => fetchImpl(...args));
 
 function sseResponse(lines, { trailingNewline = true, status = 200, headers = {} } = {}) {
@@ -124,6 +124,116 @@ function sseResponse(lines, { trailingNewline = true, status = 200, headers = {}
   await assert.rejects(
     api.synthesizeMiMoDirect('hi', { apiKey: 'k' }),
     e => e.status === 429 && e.retryAfterMs === 3000 && api.isRetryableError(e) === true,
+  );
+
+  // 10. 官方参数结构：optimize_text_preview 在 audio 内；三种模型的 messages/audio 形状
+  const seenPayload = () => JSON.parse(lastFetchOpts.body);
+  let lastFetchOpts = null;
+  const okJson = async data => Promise.resolve({
+    ok: true, status: 200, headers: { get: () => null },
+    json: async () => data, text: async () => '',
+  });
+  const okAudio = () => okJson({ choices: [{ message: { audio: { data: 'QUJD' } } }] });
+  fetchImpl = (u, o) => { lastFetchOpts = o; return okAudio(); };
+  await api.synthesizeMiMoDirect('目标文本', {
+    apiKey: 'k', model: 'mimo-v2.5-tts-voicedesign', voiceDesc: '温柔女声', optimizePreview: true, director: '(开心)',
+  });
+  let p = seenPayload();
+  assert.deepStrictEqual(p.audio, { format: 'wav', optimize_text_preview: true });
+  assert.strictEqual(p.optimize_text_preview, undefined, 'optimize_text_preview 不应在顶层');
+  assert.deepStrictEqual(p.messages.map(m => m.role), ['user', 'assistant']);
+  assert(p.messages[0].content.includes('温柔女声') && p.messages[0].content.includes('(开心)'));
+  assert.strictEqual(p.messages[1].content, '目标文本');
+
+  fetchImpl = (u, o) => { lastFetchOpts = o; return okAudio(); };
+  await api.synthesizeMiMoDirect('你好', { apiKey: 'k', model: 'mimo-v2.5-tts', voice: '冰糖', director: '用开心的语气' });
+  p = seenPayload();
+  assert.deepStrictEqual(p.audio, { format: 'wav', voice: '冰糖' });
+  assert.deepStrictEqual(p.messages, [{ role: 'user', content: '用开心的语气' }, { role: 'assistant', content: '你好' }]);
+
+  fetchImpl = (u, o) => { lastFetchOpts = o; return okAudio(); };
+  await api.synthesizeMiMoDirect('复刻文本', { apiKey: 'k', model: 'mimo-v2.5-tts-voiceclone', refAudio: 'data:audio/mpeg;base64,QUFB', director: '' });
+  p = seenPayload();
+  assert.strictEqual(p.audio.voice, 'data:audio/mpeg;base64,QUFB');
+  assert.deepStrictEqual(p.messages[0], { role: 'user', content: '' });
+  assert.deepStrictEqual(p.messages[1], { role: 'assistant', content: '复刻文本' });
+
+  // 10b. 结构化风格前缀、语速指令、默认音色描述
+  assert.strictEqual(
+    api.buildStylePrefix({ singingMode: true, dialect: '东北话', styleTag: '温柔 开心' }, 'mimo-v2.5-tts'),
+    '(唱歌 东北话 温柔 开心)',
+  );
+  assert.strictEqual(api.buildStylePrefix({ dialect: '粤语' }, 'mimo-v2.5-tts-voiceclone'), '(粤语)');
+  assert.strictEqual(api.buildStylePrefix({}, 'mimo-v2.5-tts'), '');
+  assert.throws(() => api.buildStylePrefix({ singingMode: true }, 'mimo-v2.5-tts-voicedesign'), /唱歌模式仅支持/);
+  assert.strictEqual(api.speedInstruction(5), '');
+  assert.match(api.speedInstruction(1), /很慢/);
+  assert.match(api.speedInstruction(3), /偏慢/);
+  assert.match(api.speedInstruction(7), /偏快/);
+  assert.match(api.speedInstruction(9), /很快/);
+  assert.strictEqual(api.mergeDirectorAndSpeed('温柔地读', 9), '温柔地读。语速很快，快速朗读');
+  assert.strictEqual(api.mergeDirectorAndSpeed('', 5), '');
+  assert.strictEqual(api.DEFAULT_VOICE_DESC, '自然、清晰、温柔的标准普通话女声');
+
+  fetchImpl = (u, o) => { lastFetchOpts = o; return okAudio(); };
+  await api.synthesizeMiMoDirect('目标', {
+    apiKey: 'k', model: 'mimo-v2.5-tts-voicedesign', voiceDesc: '', optimizePreview: true, speed: 7,
+  });
+  p = seenPayload();
+  assert.deepStrictEqual(p.audio, { format: 'wav', optimize_text_preview: true });
+  assert(!('voice' in p.audio), 'voicedesign 不带预置 voice');
+  assert(p.messages[0].content.includes(api.DEFAULT_VOICE_DESC), '音色描述留空使用默认描述');
+  assert(p.messages[0].content.includes('语速偏快'));
+
+  fetchImpl = (u, o) => { lastFetchOpts = o; return okAudio(); };
+  await api.synthesizeMiMoDirect('(唱歌 东北话 开心)你好', {
+    apiKey: 'k', model: 'mimo-v2.5-tts', voice: '冰糖', speed: 9,
+  });
+  p = seenPayload();
+  assert.deepStrictEqual(p.messages, [
+    { role: 'user', content: '语速很快，快速朗读' },
+    { role: 'assistant', content: '(唱歌 东北话 开心)你好' },
+  ]);
+
+  fetchImpl = (u, o) => { lastFetchOpts = o; return okAudio(); };
+  await api.synthesizeMiMoDirect('x', {
+    apiKey: 'k', model: 'mimo-v2.5-tts-voiceclone', refAudio: 'data:audio/wav;base64,QUFB', speed: 1,
+  });
+  p = seenPayload();
+  assert.strictEqual(p.messages[0].content, '语速很慢，每个字都慢慢说');
+
+  let fetchBeforeSingingError = 0;
+  fetchImpl = () => { fetchBeforeSingingError++; return okAudio(); };
+  await assert.rejects(
+    api.synthesizeMiMoDirect('x', { apiKey: 'k', model: 'mimo-v2.5-tts-voicedesign', voiceDesc: 'x', singingMode: true }),
+    /唱歌模式仅支持/,
+  );
+  assert.strictEqual(fetchBeforeSingingError, 0, '非法唱歌组合不应发起请求');
+
+  // 11. 直连流式 + onPcm 回调：每个 delta 立即回调，不攒 WAV；payload 为 stream + pcm16
+  const deltaA = Buffer.from([1, 2]).toString('base64');
+  const deltaB = Buffer.from([3, 4, 5, 6]).toString('base64');
+  fetchImpl = (u, o) => {
+    lastFetchOpts = o;
+    return sseResponse([
+      `data: {"choices":[{"delta":{"audio":{"data":"${deltaA}"}}}]}`, '',
+      `data: {"choices":[{"delta":{"audio":{"data":"${deltaB}"}}}]}`, '',
+      'data: [DONE]', '',
+    ]);
+  };
+  const gotDeltas = [];
+  r = await api.synthesizeMiMoDirect('流式文本', { apiKey: 'k', stream: true }, { onPcm: d => gotDeltas.push(d) });
+  assert.strictEqual(r.streamed, true);
+  assert.deepStrictEqual(gotDeltas, [deltaA, deltaB]);
+  p = seenPayload();
+  assert.strictEqual(p.stream, true);
+  assert.deepStrictEqual(p.audio, { format: 'pcm16', voice: 'mimo_default' });
+
+  // 12. onPcm 模式下空音频流仍报错（可重试）
+  fetchImpl = () => sseResponse(['data: [DONE]']);
+  await assert.rejects(
+    api.synthesizeMiMoDirect('hi', { apiKey: 'k', stream: true }, { onPcm: () => {} }),
+    /未收到音频/,
   );
 
   console.log('selftest ok');

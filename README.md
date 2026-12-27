@@ -11,10 +11,16 @@
 - **三种合成模型**（官方文档全功能）：
   - `mimo-v2.5-tts` — 预置音色（冰糖 / 茉莉 / 苏打 / 白桦 / Mia / Chloe / Milo / Dean）
   - `mimo-v2.5-tts-voicedesign` — 用自然语言文本描述设计音色
-  - `mimo-v2.5-tts-voiceclone` — 上传参考音频复刻音色（本地文件转 data URI，或填音频 URL）
-- **风格与导演指令**：开头风格标签（如 `(唱歌)` / `(东北话)` / `(温柔 开心)`），以及自然语言 / 三段式导演指令
-- **智能润色**：voicedesign 模式支持 `optimize_text_preview`
-- **流式请求**：pcm16 SSE，逐段请求合成
+  - `mimo-v2.5-tts-voiceclone` — 上传参考音频复刻音色（仅 mp3 / wav，Base64 后 ≤10MB；自动按格式写入 `data:audio/...;base64,`，或填音频 URL）
+- **结构化风格控制**：唱歌开关（仅预置音色）、方言下拉（东北话 / 四川话 / 河南话 / 粤语）、其他风格标签与底下自然语言/导演指令自动合并；开头风格前缀自动生成 `(唱歌 东北话 温柔 开心)` 等，支持 `()` `（）` `[]`
+- **语速档位**：很慢 / 偏慢 / 正常 / 偏快 / 很快 五档，映射为自然语言语速指令并入 `user` 消息；默认“正常”不附加指令，保持旧行为
+- **导演模式**：自然语言风格指令或角色·场景·指导三段式；弹窗提供「导演模板」一键填入
+- **音色设计默认描述**：voicedesign 音色描述留空时使用默认「自然、清晰、温柔的标准普通话女声」
+- **弹窗试听**：输入试听文本，直接用当前未保存的表单配置合成并播放；仅官方 API 直连模式可用
+- **参考音频管理**：显示已保存本地样本的 MIME 与大小；无效/超限文件不覆盖旧样本；可一键清除参考音频（保存后生效）
+- **音频标签**：正文或选中文字中可直接写 `(风格)` 或 `[叹气]` `[轻笑]` `[屏息]` 等细粒度标签，原样发送给模型；唱歌需预置音色且自动放在最前
+- **智能润色**：voicedesign 模式支持 `audio.optimize_text_preview`
+- **低延迟流式播放**：`mimo-v2.5-tts` 流式请求按 SSE 增量到达即送入 Web Audio 边收边播（PCM16LE 24kHz，片段结束再计入进度）；voicedesign / voiceclone 的流式按官方说明整段返回
 - **长文流水线**：按段落切分（每段请求 ≤300 字），逐段请求、边播边预取，首段完成即出声
 - **超时与重试**：响应头 30s / 首个音频块 45s / 流空闲 30s / 总耗时 120s 超时；每个片段最多重试 2 次（1s、2s；429 遵循 `Retry-After`，上限 120s）；确定性 4xx 不重试；空音频流会重试
 - **Web Audio 无缝连播**：不受后台标签节流，段落时间轴首尾衔接
@@ -78,8 +84,9 @@ firefox/
 test/
   selftest.cjs       # 纯函数/流式解析/错误分类自检
   content-sim.cjs    # content.js 播放状态机模拟测试（Node DOM/AudioContext 桩）
-  background-sim.cjs # background.js 段落流水线/导航/重试/快捷键集成测试
+  background-sim.cjs # background.js 段落流水线/导航/重试/快捷键/试听消息集成测试
   extract-sim.cjs    # 正文提取回归（pre 型长正文 + 页面噪音 <p>、段落高亮）
+  popup-sim.cjs      # popup.js 表单联动（新字段、试听、参考音频状态/清除、保存）
 .github/workflows/
   regression.yml   # GitHub Actions：语法检查 + 自检
 ```
@@ -93,6 +100,7 @@ node test/selftest.cjs
 node test/content-sim.cjs
 node test/background-sim.cjs
 node test/extract-sim.cjs
+node test/popup-sim.cjs
 ```
 
 ## 安全说明

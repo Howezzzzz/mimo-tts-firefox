@@ -3,6 +3,9 @@ const clampVolume = v => {
   const n = Number(v);
   return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : 80;
 };
+const VALID_SPEEDS = [1, 3, 5, 7, 9];
+const DIALECTS = ['东北话', '四川话', '河南话', '粤语'];
+const DIRECTOR_TEMPLATE = '角色：\n场景：\n指导：\n- 语速与顿挫：\n- 气息与实声：\n- 咬字与情绪：';
 
 // 版本号直接读扩展清单，避免与界面副本不一致
 const manifest = browser.runtime.getManifest?.();
@@ -30,22 +33,71 @@ function toggleMimoModel() {
   $('mimo-v-preset').classList.toggle('hidden', m !== 'mimo-v2.5-tts');
   $('mimo-v-vd').classList.toggle('hidden', m !== 'mimo-v2.5-tts-voicedesign');
   $('mimo-v-vc').classList.toggle('hidden', m !== 'mimo-v2.5-tts-voiceclone');
+  if (m !== 'mimo-v2.5-tts') $('mimo-singing').checked = false;
 }
 $('mimo-model').addEventListener('change', toggleMimoModel);
 
-// 参考音频文件 → data URI（音色复刻用）
+// 参考音频文件 → data URI（音色复刻用；官方仅支持 mp3 / wav，Base64 不超过 10MB）
 let refAudioDataUri = '';
+function describeDataUri(uri) {
+  const m = /^data:([^;,]+);base64,(.*)$/.exec(uri || '');
+  if (!m) return null;
+  const b64 = m[2];
+  let pad = 0;
+  if (b64.endsWith('==')) pad = 2;
+  else if (b64.endsWith('=')) pad = 1;
+  const bytes = Math.max(0, Math.floor(b64.length * 3 / 4) - pad);
+  return { mime: m[1], bytes };
+}
+function renderRefStatus(note) {
+  const status = $('mimo-ref-status');
+  if (note) { status.textContent = note; return; }
+  const url = $('mimo-ref-url').value.trim();
+  if (refAudioDataUri) {
+    const info = describeDataUri(refAudioDataUri);
+    const desc = info ? `${info.mime}，约 ${(info.bytes / 1024).toFixed(0)} KB` : '格式未知';
+    status.textContent = `已保存本地样本：${desc}${url ? '（填写 URL 时优先使用 URL）' : ''}`;
+    return;
+  }
+  status.textContent = url ? `当前使用音频 URL：${url}` : '未选择参考音频';
+}
 $('mimo-ref-file').addEventListener('change', () => {
   const f = $('mimo-ref-file').files[0];
   if (!f) return;
-  if (f.size > 10 * 1024 * 1024) { $('mimo-ref-status').textContent = '文件超过 10MB，请改用音频 URL'; return; }
+  const isMp3 = /\.mp3$/i.test(f.name) || /^audio\/(mpeg|mp3)$/i.test(f.type || '');
+  const isWav = /\.wav$/i.test(f.name) || /^audio\/(x-)?wav(e)?$/i.test(f.type || '');
+  if (!isMp3 && !isWav) {
+    renderRefStatus('仅支持 mp3 / wav 音频，未替换当前样本');
+    return;
+  }
+  if (Math.ceil(f.size / 3) * 4 + 64 > 10 * 1024 * 1024) {
+    renderRefStatus('Base64 编码后超过 10MB，未替换当前样本；请压缩或改用音频 URL');
+    return;
+  }
+  const dataMime = isWav ? 'audio/wav' : 'audio/mpeg';
   const reader = new FileReader();
   reader.onload = () => {
-    refAudioDataUri = reader.result;
-    $('mimo-ref-status').textContent = `已选：${f.name}（${(f.size / 1024).toFixed(0)} KB）`;
+    const res = String(reader.result || '');
+    const b64 = res.includes(',') ? res.slice(res.indexOf(',') + 1) : res;
+    refAudioDataUri = `data:${dataMime};base64,${b64}`;
+    renderRefStatus();
   };
-  reader.onerror = () => { $('mimo-ref-status').textContent = '读取失败'; };
+  reader.onerror = () => { renderRefStatus('读取失败，未替换当前样本'); };
   reader.readAsDataURL(f);
+});
+$('mimo-ref-url').addEventListener('input', () => renderRefStatus());
+$('mimo-ref-clear').addEventListener('click', () => {
+  refAudioDataUri = '';
+  $('mimo-ref-file').value = '';
+  $('mimo-ref-url').value = '';
+  renderRefStatus('已清除参考音频（点击“保存设置”后生效）');
+});
+
+// 导演模式模板一键填入
+$('mimo-director-template').addEventListener('click', () => {
+  const el = $('mimo-director-direct');
+  el.value = DIRECTOR_TEMPLATE;
+  el.focus();
 });
 
 // 刷新 MiMo 音色列表，返回 Promise
@@ -106,8 +158,16 @@ async function loadSettings() {
   $('mimo-voice-direct').value = s.mimo?.voice || 'mimo_default';
   $('mimo-voice-desc').value = s.mimo?.voiceDesc || '';
   $('mimo-optimize-preview').checked = s.mimo?.optimizePreview || false;
-  $('mimo-ref-url').value = (s.mimo?.refAudio || '').startsWith('http') ? s.mimo.refAudio : '';
-  if ((s.mimo?.refAudio || '').startsWith('data:')) { $('mimo-ref-status').textContent = '已保存上次上传的参考音频（重新选文件可替换）'; }
+  $('mimo-singing').checked = !!s.mimo?.singingMode;
+  const sp = Number(s.mimo?.speed);
+  $('mimo-speed').value = String(VALID_SPEEDS.includes(sp) ? sp : 5);
+  const dialect = s.mimo?.dialect || '';
+  $('mimo-dialect').value = DIALECTS.includes(dialect) ? dialect : '';
+  const storedRef = s.mimo?.refAudio || '';
+  refAudioDataUri = storedRef.startsWith('data:') ? storedRef : '';
+  $('mimo-ref-url').value = storedRef.startsWith('http') ? storedRef : '';
+  $('mimo-ref-file').value = '';
+  renderRefStatus();
   $('mimo-style-tag').value = s.mimo?.styleTag || '';
   $('mimo-stream').checked = s.mimo?.stream || false;
   $('mimo-director-direct').value = s.mimo?.director || '';
@@ -140,29 +200,76 @@ $('volume').addEventListener('input', async () => {
   await browser.storage.local.set({ ttsSettings: { ...stored, volume } });
 });
 
+// 当前直连表单配置（保存与试听共用，包含未保存的输入）
+function buildDirectMimoConfig() {
+  const model = $('mimo-model').value;
+  const speed = Number($('mimo-speed').value);
+  return {
+    mode: 'direct',
+    server: $('mimo-server').value,
+    api: $('mimo-api').value.trim(),
+    apiKey: $('mimo-apikey').value.trim(),
+    model,
+    voice: $('mimo-voice-direct').value,
+    voiceDesc: $('mimo-voice-desc').value,
+    optimizePreview: $('mimo-optimize-preview').checked,
+    refAudio: $('mimo-ref-url').value.trim() || refAudioDataUri,
+    styleTag: $('mimo-style-tag').value,
+    singingMode: model === 'mimo-v2.5-tts' && $('mimo-singing').checked,
+    dialect: $('mimo-dialect').value,
+    speed: VALID_SPEEDS.includes(speed) ? speed : 5,
+    stream: $('mimo-stream').checked,
+    director: $('mimo-director-direct').value,
+  };
+}
+
+// 试听当前表单配置
+$('test-btn').addEventListener('click', async () => {
+  const statusEl = $('test-status');
+  const audio = $('test-audio');
+  const btn = $('test-btn');
+  const text = $('test-text').value.trim();
+  if (!text) { statusEl.textContent = '请输入试听文本'; return; }
+  if ($('engine').value !== 'mimo' || $('mimo-mode').value !== 'direct') {
+    statusEl.textContent = '试听仅支持 MiMo 官方 API 直连';
+    return;
+  }
+  const mimo = buildDirectMimoConfig();
+  if (!mimo.apiKey) { statusEl.textContent = '请先填写 API Key'; return; }
+  btn.disabled = true;
+  statusEl.textContent = '合成中…';
+  try {
+    audio.pause();
+    audio.hidden = true;
+    audio.removeAttribute('src');
+    const res = await browser.runtime.sendMessage({ type: 'synthesizeTest', text, mimo });
+    if (!res?.ok) throw new Error(res?.error || '试听合成失败');
+    audio.src = `data:audio/wav;base64,${res.audioBase64}`;
+    audio.hidden = false;
+    statusEl.textContent = '合成完成，准备播放…';
+    audio.play().then(() => {
+      statusEl.textContent = '合成完成，正在播放（关闭弹窗会停止）';
+    }).catch(() => {
+      statusEl.textContent = '合成完成，请点击播放器播放';
+    });
+  } catch (e) {
+    statusEl.textContent = '试听失败：' + (e?.message || e);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 // 保存设置
 $('save-btn').addEventListener('click', async () => {
   const prev = (await browser.storage.local.get('ttsSettings')).ttsSettings || {};
   const prevMimo = prev.mimo || {};
-  const oldRef = prevMimo.refAudio || '';
   const mimoMode = $('mimo-mode').value;
   const settings = {
     engine: $('engine').value,
     volume: clampVolume($('volume').value),
     mimo: mimoMode === 'direct' ? {
       ...prevMimo,
-      mode: 'direct',
-      server: $('mimo-server').value,
-      api: $('mimo-api').value.trim(),
-      apiKey: $('mimo-apikey').value.trim(),
-      model: $('mimo-model').value,
-      voice: $('mimo-voice-direct').value,
-      voiceDesc: $('mimo-voice-desc').value,
-      optimizePreview: $('mimo-optimize-preview').checked,
-      refAudio: $('mimo-ref-url').value.trim() || refAudioDataUri || (oldRef.startsWith('data:') ? oldRef : ''),
-      styleTag: $('mimo-style-tag').value,
-      stream: $('mimo-stream').checked,
-      director: $('mimo-director-direct').value,
+      ...buildDirectMimoConfig(),
     } : {
       ...prevMimo,
       mode: 'server',

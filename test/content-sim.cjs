@@ -52,8 +52,16 @@ class FakeCtx {
     this.gains.push(g);
     return g;
   }
+  createBuffer(channels, length, sampleRate) {
+    const data = new Float32Array(length);
+    return {
+      numberOfChannels: channels, length, sampleRate, duration: length / sampleRate, _data: data,
+      copyToChannel(src) { data.set(src); },
+      getChannelData() { return data; },
+    };
+  }
   createBufferSource() {
-    const s = { stopped: false, onended: null, connect() {}, start() {}, stop() { s.stopped = true; } };
+    const s = { stopped: false, onended: null, buffer: null, startAt: 0, connect() {}, start(at) { s.startAt = at; }, stop() { s.stopped = true; } };
     sources.push(s);
     return s;
   }
@@ -205,6 +213,30 @@ const b64 = Buffer.from('abc').toString('base64');
   ctx9.currentTime = 2.1;
   sB.onended();
   send({ type: 'stopped' });
+  assert.strictEqual(activeIntervals.size, 0);
+
+  // 10. 直连流式 PCM16：按增量解码、奇数字节跨增量携带、边收边播并按片段完成计入进度
+  sent.length = 0;
+  const srcCountBefore = sources.length;
+  const pcm1 = Buffer.from([0x00, 0x00, 0x00, 0x40]); // 2 samples: 0, +0.5
+  const pcm2 = Buffer.from([0x00, 0xc0, 0x00]);       // 1 sample: -0.5, 余 0x00 留到下一增量
+  const pcm3 = Buffer.from([0x00]);                   // 与残留 0x00 拼成 1 sample: 0
+  send({ type: 'playStart', totalChars: 10, volume: 0.8, sessionId: 8 });
+  send({ type: 'playChunk', audioBase64: pcm1.toString('base64'), format: 'pcm16', chunkLen: 0, totalChars: 10, paragraphIndex: 0, streamFirst: true });
+  send({ type: 'playChunk', audioBase64: pcm2.toString('base64'), format: 'pcm16', chunkLen: 0, totalChars: 10, paragraphIndex: 0, streamFirst: false });
+  send({ type: 'playChunk', audioBase64: pcm3.toString('base64'), format: 'pcm16', chunkLen: 0, totalChars: 10, paragraphIndex: 0, streamFirst: false });
+  await tick();
+  const pcmSources = sources.slice(srcCountBefore);
+  assert.strictEqual(pcmSources.length, 3);
+  assert(pcmSources.every(s => s.buffer && s.buffer.sampleRate === 24000), 'PCM 按 24kHz 创建 AudioBuffer');
+  assert.deepStrictEqual(pcmSources.map(s => s.buffer.length), [2, 1, 1], '奇数字节跨增量拼接');
+  assert(Math.abs(pcmSources[0].buffer._data[1] - 0.5) < 1e-4);
+  assert(Math.abs(pcmSources[1].buffer._data[0] + 0.5) < 1e-4);
+  send({ type: 'playChunkChars', chunkLen: 10 });
+  send({ type: 'playEnd' });
+  pcmSources.forEach(s => { if (s.onended) s.onended(); });
+  await sleep(450);
+  assert.strictEqual(P().style.display, 'none', 'PCM 流式播放完成后收起面板');
   assert.strictEqual(activeIntervals.size, 0);
 
   console.log('content sim ok');
