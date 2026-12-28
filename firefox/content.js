@@ -233,16 +233,11 @@
     btn.style.bottom = 'auto';
     panel.style.display = isBusy ? 'flex' : 'none';
     if (isBusy) {
-      const w = panel.offsetWidth || 48, h = panel.offsetHeight || 270;
-      // 默认：空闲圆按钮在右下角 → 播放时面板向下挪，避免贴底被裁
-      let px = Math.min(Math.max(8, posX), window.innerWidth - w - 8);
-      let py = posY + 16; // ↓ 整体下移 16px
-      if (py + h > window.innerHeight - 8) py = window.innerHeight - h - 8; // 下边界兜底
-      if (py < 8) py = 8; // 上边界
-      panel.style.left = px + 'px';
-      panel.style.top = py + 'px';
-      panel.style.right = 'auto';
-      panel.style.bottom = 'auto';
+      // 播放面板固定贴右下角，右侧与底部留白一致（8px），比跟随按钮位置更靠底
+      panel.style.left = 'auto';
+      panel.style.top = 'auto';
+      panel.style.right = '8px';
+      panel.style.bottom = '8px';
     }
     const pp = document.getElementById('tts-pp');
     pp.textContent = isPaused ? '▶' : '⏸';
@@ -394,7 +389,7 @@
   }
 
   function setBar(pct) {
-    document.getElementById('tts-prog-bar').style.height = Math.max(0, Math.min(100, pct)) + '%';
+    document.getElementById('tts-prog-bar').style.width = Math.max(0, Math.min(100, pct)) + '%';
   }
 
   function updateProgress() {
