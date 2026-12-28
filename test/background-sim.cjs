@@ -4,6 +4,7 @@ const vm = require('vm');
 const assert = require('assert');
 
 const sent = [];
+const createdMenus = [];
 const listeners = {};
 let fetchQueue = [];
 let fetchCalls = [];
@@ -78,7 +79,7 @@ const sandbox = {
       onMessage: { addListener(fn) { listeners.message = fn; } },
     },
     contextMenus: {
-      create() {},
+      create(opts) { createdMenus.push(opts); },
       onClicked: { addListener(fn) { listeners.clicked = fn; } },
     },
     commands: { onCommand: { addListener(fn) { listeners.command = fn; } } },
@@ -102,6 +103,9 @@ const reset = () => { sent.length = 0; fetchCalls = []; };
 const ofType = type => sent.filter(m => m.type === type);
 
 (async () => {
+  // 0. Firefox 持久后台页的右键菜单不跨重启保留：必须在 background 加载时无条件注册（不能只在 onInstalled 里）
+  assert.deepStrictEqual(createdMenus.map(m => m.id), ['tts-read-full', 'tts-read-selected']);
+
   // 1. 右键朗读正文：提取段落 → playStart(带 sessionId/volume) → 高亮首段 → 逐段合成并带 paragraphIndex → playEnd
   fetchQueue = [okJsonResponse, okJsonResponse];
   listeners.clicked({ menuItemId: 'tts-read-full' }, { id: 1 });

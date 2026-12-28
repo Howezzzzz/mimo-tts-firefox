@@ -661,17 +661,16 @@ function cancelTaskForTab(tabId) {
 }
 
 // ── 右键菜单：朗读正文 + 朗读选中 ──
-browser.runtime.onInstalled.addListener(() => {
-  browser.contextMenus.create({
-    id: 'tts-read-full',
-    title: '🔊 朗读网页正文',
-    contexts: ['page'],
-  });
-  browser.contextMenus.create({
-    id: 'tts-read-selected',
-    title: '🔊 朗读选中文字',
-    contexts: ['selection'],
-  });
+// Firefox 持久后台页的菜单不会跨扩展/浏览器重启保留，必须在 background 每次加载时顶层注册（不能只放 onInstalled）
+browser.contextMenus.create({
+  id: 'tts-read-full',
+  title: '🔊 朗读网页正文',
+  contexts: ['page'],
+});
+browser.contextMenus.create({
+  id: 'tts-read-selected',
+  title: '🔊 朗读选中文字',
+  contexts: ['selection'],
 });
 
 browser.contextMenus.onClicked.addListener((info, tab) => {

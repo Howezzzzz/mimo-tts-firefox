@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "MiMo TTS Reader",
-  "version": "1.6.4",
+  "version": "1.6.5",
   "description": "朗读网页正文和选中文字的 MiMo TTS 扩展：自动提取正文、段落高亮导航、快捷键与音量调节（兼容 AstraTTS / MOSS）",
   "permissions": ["activeTab", "storage", "unlimitedStorage", "contextMenus", "http://localhost/*", "http://127.0.0.1/*", "https://api.xiaomimimo.com/*"],
   "browser_action": {
