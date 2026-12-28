@@ -233,7 +233,7 @@
     btn.style.bottom = 'auto';
     panel.style.display = isBusy ? 'flex' : 'none';
     if (isBusy) {
-      const w = panel.offsetWidth || 320, h = panel.offsetHeight || 34;
+      const w = panel.offsetWidth || 84, h = panel.offsetHeight || 230;
       // 默认：空闲圆按钮在右下角 → 播放时面板向下挪，避免贴底被裁
       let px = Math.min(Math.max(8, posX), window.innerWidth - w - 8);
       let py = posY + 16; // ↓ 整体下移 16px
